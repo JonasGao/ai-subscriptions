@@ -33,7 +33,54 @@ const statusLabels: Record<ProxySubscriptionStatus, string> = {
 };
 const statuses = Object.keys(statusLabels) as ProxySubscriptionStatus[];
 
-type SortKey = "date" | "expiration" | "price" | "name";
+type SortKey =
+  | "date"
+  | "expiration"
+  | "price"
+  | "name"
+  | "status"
+  | "status-reverse"
+  | "rating"
+  | "rating-reverse";
+
+const statusOrder: Record<ProxySubscriptionStatus, number> = {
+  "in-use": 0,
+  unused: 1,
+  expired: 2,
+};
+
+function compareSubscriptions(
+  a: ProxySubscription,
+  b: ProxySubscription,
+  sort: SortKey
+) {
+  const newestFirst = () => b.createdAt.localeCompare(a.createdAt);
+  switch (sort) {
+    case "name":
+      return a.name.localeCompare(b.name);
+    case "price":
+      return b.monthlyPrice - a.monthlyPrice;
+    case "expiration":
+      return (b.expirationDate ?? "").localeCompare(a.expirationDate ?? "");
+    case "status":
+    case "status-reverse": {
+      const difference = statusOrder[a.status] - statusOrder[b.status];
+      return (sort === "status" ? difference : -difference) || newestFirst();
+    }
+    case "rating":
+    case "rating-reverse": {
+      if (a.rating == null || b.rating == null) {
+        return (
+          Number(a.rating == null) - Number(b.rating == null) || newestFirst()
+        );
+      }
+      const difference = b.rating - a.rating;
+      return (sort === "rating" ? difference : -difference) || newestFirst();
+    }
+    default:
+      return newestFirst();
+  }
+}
 
 function today() {
   return getProxyTodayDate();
@@ -178,8 +225,8 @@ export const ProxySubscriptionForm: Component<ProxySubscriptionFormProps> = (
         // would mean "leave unchanged" on the wire.
         expirationDate: expiration ?? "",
         website: website().trim() || undefined,
-        notes: notes() || undefined,
-        status: status(),
+        notes: notes(),
+        status: status() === editing()?.status ? undefined : status(),
         tagNames: pending
           ? Array.from(new Set([...tagNames(), pending]))
           : tagNames(),
@@ -419,6 +466,9 @@ const ProxySubscriptionCard: Component<{
   subscription: ProxySubscription;
   index: number;
   tags: ProxySubscriptionTag[];
+  notesExpanded: boolean;
+  onToggleNotes: () => void;
+  onRate: (rating: number | null) => Promise<boolean>;
   onEdit: () => void;
   onDelete: () => void;
 }> = (props) => {
@@ -427,8 +477,17 @@ const ProxySubscriptionCard: Component<{
     (props.subscription.tagIds ?? [])
       .map((id) => props.tags.find((tag) => tag.id === id))
       .filter((tag): tag is ProxySubscriptionTag => !!tag);
-  const hasDetails = () =>
-    Boolean(props.subscription.website) || Boolean(props.subscription.notes);
+  const notesId = `proxy-notes-${props.subscription.id}`;
+  const [savingRating, setSavingRating] = createSignal(false);
+  const rate = async (value: number | null) => {
+    if (savingRating()) return;
+    setSavingRating(true);
+    try {
+      await props.onRate(value);
+    } finally {
+      setSavingRating(false);
+    }
+  };
 
   return (
     <article class="proxy-row" role="row">
@@ -478,6 +537,47 @@ const ProxySubscriptionCard: Component<{
         </span>
       </div>
 
+      <div class="proxy-cell proxy-cell-rating" role="cell">
+        <div
+          class="proxy-stars"
+          role="group"
+          aria-label={`${props.subscription.name}的评分`}
+          aria-busy={savingRating()}
+        >
+          <For each={[1, 2, 3, 4, 5]}>
+            {(star) => (
+              <button
+                type="button"
+                aria-label={`评 ${star} 星`}
+                aria-pressed={props.subscription.rating === star}
+                aria-disabled={savingRating()}
+                classList={{
+                  "proxy-star-filled": star <= (props.subscription.rating ?? 0),
+                }}
+                onClick={() => void rate(star)}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m12 2.5 2.9 5.9 6.5 1-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5-4.7-4.6 6.5-1z" />
+                </svg>
+              </button>
+            )}
+          </For>
+        </div>
+        <Show
+          when={props.subscription.rating != null}
+          fallback={<span class="proxy-unrated">未评分</span>}
+        >
+          <button
+            type="button"
+            class="proxy-clear-rating"
+            aria-disabled={savingRating()}
+            onClick={() => void rate(null)}
+          >
+            清除评分
+          </button>
+        </Show>
+      </div>
+
       <div class="proxy-cell proxy-cell-actions" role="cell">
         <button
           type="button"
@@ -495,10 +595,25 @@ const ProxySubscriptionCard: Component<{
         >
           删除
         </button>
+        <Show when={props.subscription.notes}>
+          <button
+            type="button"
+            class="ghost"
+            aria-expanded={props.notesExpanded}
+            aria-controls={notesId}
+            onClick={props.onToggleNotes}
+          >
+            {props.notesExpanded ? "收起备注" : "显示备注"}
+          </button>
+        </Show>
       </div>
 
-      <Show when={hasDetails()}>
-        <div class="proxy-row-details" role="cell">
+      <Show when={props.subscription.website || props.subscription.notes}>
+        <div
+          class="proxy-row-details"
+          role="cell"
+          hidden={!props.subscription.website && !props.notesExpanded}
+        >
           <Show when={props.subscription.website}>
             {(site) => (
               <span class="proxy-detail-line">
@@ -516,7 +631,11 @@ const ProxySubscriptionCard: Component<{
           </Show>
           <Show when={props.subscription.notes}>
             {(value) => (
-              <span class="proxy-detail-line">
+              <span
+                class="proxy-detail-line"
+                id={notesId}
+                hidden={!props.notesExpanded}
+              >
                 <span class="proxy-detail-key">备注</span>
                 <span class="proxy-notes">{value()}</span>
               </span>
@@ -537,6 +656,7 @@ export interface ProxySubscriptionTabProps {
   onSelectedStatusChange: (value: string) => void;
   onCreate: (data: ProxySubscriptionFormData) => Promise<boolean>;
   onUpdate: (id: string, data: ProxySubscriptionFormData) => Promise<boolean>;
+  onRate: (id: string, rating: number | null) => Promise<boolean>;
   onDelete: (id: string) => void;
   onRenameTag: (id: string, name: string) => Promise<ProxySubscriptionTag>;
   onDeleteTag: (id: string) => Promise<void>;
@@ -554,34 +674,86 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
   const [sortKey, setSortKey] = createSignal<SortKey>("date");
   const [formOpen, setFormOpen] = createSignal(false);
   const [editing, setEditing] = createSignal<ProxySubscription | null>(null);
+  const [expandedNotes, setExpandedNotes] = createSignal(new Set<string>());
 
-  const filtered = createMemo(() =>
-    props.subscriptions
-      .filter(
-        (item) =>
-          props.selectedStatus === "all" || item.status === props.selectedStatus
-      )
-      .sort((a, b) =>
-        sortKey() === "name"
-          ? a.name.localeCompare(b.name)
-          : sortKey() === "price"
-            ? b.monthlyPrice - a.monthlyPrice
-            : sortKey() === "expiration"
-              ? (b.expirationDate ?? "").localeCompare(a.expirationDate ?? "")
-              : b.createdAt.localeCompare(a.createdAt)
-      )
+  const visibleSubscriptions = createMemo(() =>
+    props.subscriptions.filter(
+      (item) =>
+        props.selectedStatus === "all" || item.status === props.selectedStatus
+    )
   );
+  const subscriptionsById = createMemo(
+    () => new Map(visibleSubscriptions().map((item) => [item.id, item]))
+  );
+  const sortedIds = createMemo(() =>
+    [...visibleSubscriptions()]
+      .sort((a, b) => compareSubscriptions(a, b, sortKey()))
+      .map((item) => item.id)
+  );
+  const visibleNotes = createMemo(() =>
+    visibleSubscriptions().filter((item) => item.notes)
+  );
+  const allNotesExpanded = () =>
+    visibleNotes().length > 0 &&
+    visibleNotes().every((item) => expandedNotes().has(item.id));
+  const toggleNotes = (id: string) => {
+    const next = new Set(expandedNotes());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setExpandedNotes(next);
+  };
+  const toggleAllNotes = () =>
+    setExpandedNotes(
+      allNotesExpanded()
+        ? new Set<string>()
+        : new Set(visibleNotes().map((item) => item.id))
+    );
+
+  const sortHeader = (key: "status" | "rating", label: string) => {
+    const reverse = `${key}-reverse` as const;
+    const direction = () => {
+      if (sortKey() === reverse)
+        return key === "status" ? "descending" : "ascending";
+      if (sortKey() === key)
+        return key === "status" ? "ascending" : "descending";
+    };
+    return (
+      <span
+        class="proxy-hcell proxy-h-sort"
+        role="columnheader"
+        aria-sort={direction()}
+      >
+        <button
+          type="button"
+          aria-label={`按${label}排序`}
+          onClick={() => setSortKey(sortKey() === key ? reverse : key)}
+        >
+          {label}
+          <Show when={direction()}>
+            <svg
+              viewBox="0 0 12 12"
+              aria-hidden="true"
+              classList={{ "proxy-sort-down": direction() === "descending" }}
+            >
+              <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" />
+            </svg>
+          </Show>
+        </button>
+      </span>
+    );
+  };
 
   const totalPrice = createMemo(() =>
-    filtered().reduce((sum, item) => sum + item.monthlyPrice, 0)
+    visibleSubscriptions().reduce((sum, item) => sum + item.monthlyPrice, 0)
   );
 
   const inUseCount = createMemo(
-    () => filtered().filter((item) => item.status === "in-use").length
+    () =>
+      visibleSubscriptions().filter((item) => item.status === "in-use").length
   );
   const expiringCount = createMemo(
     () =>
-      filtered().filter((item) => {
+      visibleSubscriptions().filter((item) => {
         const kind = getProxyDateNotice(item).kind;
         return kind === "today" || kind === "remaining";
       }).length
@@ -627,7 +799,7 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
       <section class="proxy-stats" aria-label="代理订阅统计">
         <div class="proxy-stat">
           <h2>记录条数</h2>
-          <p class="proxy-stat-value">{filtered().length}</p>
+          <p class="proxy-stat-value">{visibleSubscriptions().length}</p>
         </div>
         <div class="proxy-stat">
           <h2>月价合计</h2>
@@ -649,9 +821,10 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
           <select
             id="proxy-status-filter"
             value={props.selectedStatus}
-            onChange={(event) =>
-              props.onSelectedStatusChange(event.currentTarget.value)
-            }
+            onChange={(event) => {
+              setExpandedNotes(new Set<string>());
+              props.onSelectedStatusChange(event.currentTarget.value);
+            }}
           >
             <option value="all">全部状态</option>
             <For each={statuses}>
@@ -672,8 +845,21 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
             <option value="expiration">到期日期（晚到早）</option>
             <option value="price">月价（高到低）</option>
             <option value="name">名称（A-Z）</option>
+            <option value="status">状态（正在使用优先）</option>
+            <option value="status-reverse">状态（已过期优先）</option>
+            <option value="rating">评分（高到低）</option>
+            <option value="rating-reverse">评分（低到高）</option>
           </select>
         </label>
+        <Show when={visibleNotes().length > 0}>
+          <button
+            type="button"
+            class="ghost proxy-toggle-all-notes"
+            onClick={toggleAllNotes}
+          >
+            {allNotesExpanded() ? "收起全部备注" : "展开全部备注"}
+          </button>
+        </Show>
       </section>
 
       <Show when={props.error}>
@@ -684,7 +870,7 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
 
       <Show when={!props.loading} fallback={<p class="loading">加载中...</p>}>
         <Show
-          when={filtered().length > 0}
+          when={visibleSubscriptions().length > 0}
           fallback={<p class="proxy-empty">暂无代理订阅</p>}
         >
           <section class="proxy-list" role="table" aria-label="代理订阅台账">
@@ -701,25 +887,31 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
               <span class="proxy-hcell" role="columnheader">
                 到期 / 提醒
               </span>
-              <span class="proxy-hcell" role="columnheader">
-                状态
-              </span>
+              {sortHeader("status", "状态")}
+              {sortHeader("rating", "评分")}
               <span class="proxy-hcell proxy-h-actions" role="columnheader">
                 操作
               </span>
             </div>
-            <For each={filtered()}>
-              {(subscription, index) => (
-                <ProxySubscriptionCard
-                  subscription={subscription}
-                  index={index() + 1}
-                  tags={props.tags}
-                  onEdit={() => {
-                    setEditing(subscription);
-                    setFormOpen(true);
-                  }}
-                  onDelete={() => remove(subscription)}
-                />
+            <For each={sortedIds()}>
+              {(id, index) => (
+                <Show when={subscriptionsById().get(id)}>
+                  {(subscription) => (
+                    <ProxySubscriptionCard
+                      subscription={subscription()}
+                      index={index() + 1}
+                      tags={props.tags}
+                      notesExpanded={expandedNotes().has(id)}
+                      onToggleNotes={() => toggleNotes(id)}
+                      onRate={(rating) => props.onRate(id, rating)}
+                      onEdit={() => {
+                        setEditing(subscription());
+                        setFormOpen(true);
+                      }}
+                      onDelete={() => remove(subscription())}
+                    />
+                  )}
+                </Show>
               )}
             </For>
           </section>

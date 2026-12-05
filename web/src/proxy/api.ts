@@ -11,6 +11,7 @@ export interface ProxySubscription {
   website?: string;
   notes?: string;
   status: ProxySubscriptionStatus;
+  rating?: number;
   tagIds?: string[];
   createdAt: string;
   updatedAt: string;
@@ -29,7 +30,7 @@ export interface ProxySubscriptionFormData {
   expirationDate?: string;
   website?: string;
   notes?: string;
-  status: ProxySubscriptionStatus;
+  status?: ProxySubscriptionStatus;
   tagNames?: string[];
 }
 
@@ -57,7 +58,9 @@ const jsonBody = (body: unknown): RequestInit => ({
 });
 
 export function listProxySubscriptions(): Promise<ProxySubscription[]> {
-  return request<ProxySubscription[]>("/api/proxy-subscriptions");
+  return request<ProxySubscription[]>("/api/proxy-subscriptions", {
+    cache: "no-store",
+  });
 }
 
 export function listProxyTags(): Promise<ProxySubscriptionTag[]> {
@@ -67,15 +70,12 @@ export function listProxyTags(): Promise<ProxySubscriptionTag[]> {
 export function createProxySubscription(
   data: ProxySubscriptionFormData
 ): Promise<ProxySubscription> {
-  return request<ProxySubscription>(
-    "/api/proxy-subscriptions",
-    jsonBody(data)
-  );
+  return request<ProxySubscription>("/api/proxy-subscriptions", jsonBody(data));
 }
 
 export function updateProxySubscription(
   id: string,
-  data: ProxySubscriptionFormData
+  data: Partial<ProxySubscriptionFormData> & { rating?: number | null }
 ): Promise<ProxySubscription> {
   return request<ProxySubscription>(`/api/proxy-subscriptions/${id}`, {
     ...jsonBody(data),

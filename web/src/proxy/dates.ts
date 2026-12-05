@@ -60,6 +60,11 @@ export function getProxyTodayDate(now = new Date()): string {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
+export function nextProxyMidnight(now = new Date()): number {
+  const tomorrow = addCalendarDays(getProxyTodayDate(now), 1);
+  return Date.parse(`${tomorrow}T00:00:00+08:00`);
+}
+
 /**
  * getProxyDateNotice only reports anything for a manually In Use record with a
  * valid expiration date; unlimited (no date) and Unused records are out of
