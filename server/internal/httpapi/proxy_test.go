@@ -19,6 +19,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"ai-subscriptions/internal/auth"
 	"ai-subscriptions/internal/store"
@@ -35,7 +36,9 @@ type proxyFixture struct {
 func newProxyFixture(t *testing.T) proxyFixture {
 	t.Helper()
 
-	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"), store.WithClock(func() time.Time {
+		return time.Date(2026, 8, 30, 0, 0, 0, 0, time.UTC)
+	}))
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -185,9 +188,43 @@ func TestProxySubscriptionRoutesCRUDRoundTrip(t *testing.T) {
 	}
 }
 
-// TestProxySubscriptionRoutesClearExpirationDate locks the unlimited-traffic
-// path: an explicit empty expirationDate clears it, and the field is dropped
-// from the response exactly like the old stack's `undefined`.
+func TestProxySubscriptionRoutesRating(t *testing.T) {
+	f := newProxyFixture(t)
+	const base = "/api/proxy-subscriptions"
+	created := f.do(t, http.MethodPost, base, `{"name":"Relay","monthlyPrice":10}`)
+	if created.Code != http.StatusCreated {
+		t.Fatal(created.Body.String())
+	}
+	item := decodeProxy(t, created)
+	if _, ok := item["rating"]; ok {
+		t.Fatalf("new record = %v, want no rating", item)
+	}
+	path := base + "/" + item["id"].(string)
+	for _, step := range []struct {
+		body string
+		code int
+		want any
+	}{
+		{`{"rating":3}`, http.StatusOK, float64(3)},
+		{`{"rating":5}`, http.StatusOK, float64(5)},
+		{`{"name":"Renamed"}`, http.StatusOK, float64(5)},
+		{`{"rating":0}`, http.StatusBadRequest, float64(5)},
+		{`{"rating":6}`, http.StatusBadRequest, float64(5)},
+		{`{"rating":2.5}`, http.StatusBadRequest, float64(5)},
+		{`{"rating":null}`, http.StatusOK, nil},
+	} {
+		response := f.do(t, http.MethodPut, path, step.body)
+		if response.Code != step.code {
+			t.Fatalf("PUT %s = %d, want %d: %s", step.body, response.Code, step.code, response.Body)
+		}
+		got := decodeProxy(t, f.do(t, http.MethodGet, path, ""))["rating"]
+		if got != step.want {
+			t.Errorf("after PUT %s, rating = %v, want %v", step.body, got, step.want)
+		}
+	}
+}
+
+// An explicit empty expirationDate clears the date and removes it from the response.
 func TestProxySubscriptionRoutesClearExpirationDate(t *testing.T) {
 	f := newProxyFixture(t)
 

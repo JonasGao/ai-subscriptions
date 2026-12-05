@@ -48,6 +48,7 @@ var (
 	ErrWebsiteTooLong  = errors.New("网站地址无效")
 	ErrNotesTooLong    = fmt.Errorf("备注不能超过 %d 个字符", MaxNotesLength)
 	ErrStatusInvalid   = errors.New("无效的代理订阅状态")
+	ErrRatingInvalid   = errors.New("评分必须是 1 到 5 的整数")
 	ErrTagNamesInvalid = errors.New("tagNames must be an array")
 	ErrTooManyTags     = fmt.Errorf("每个代理订阅最多添加 %d 个标签", MaxTagsPerSubscription)
 	ErrTagNameExists   = errors.New("标签名称已存在")
@@ -108,6 +109,14 @@ func TodayDate(now time.Time) string {
 	return now.In(chinaZone).Format("2006-01-02")
 }
 
+// EffectiveStatus uses the expiration date as the final day of validity.
+func EffectiveStatus(status, expirationDate, today string) string {
+	if status == InUse && expirationDate < today && IsDateOnly(expirationDate) {
+		return Expired
+	}
+	return status
+}
+
 // Notice kinds of DateNotice.
 const (
 	NoticeNone      = ""
@@ -159,6 +168,7 @@ type Fields struct {
 	Website        *string
 	Notes          *string
 	Status         *string
+	Rating         *int
 }
 
 // Validate mirrors validateSubscriptionFields; absent fields are skipped, so
@@ -191,6 +201,9 @@ func (f Fields) Validate() error {
 	}
 	if f.Status != nil && *f.Status != Unused && *f.Status != InUse && *f.Status != Expired {
 		return ErrStatusInvalid
+	}
+	if f.Rating != nil && (*f.Rating < 1 || *f.Rating > 5) {
+		return ErrRatingInvalid
 	}
 	return nil
 }

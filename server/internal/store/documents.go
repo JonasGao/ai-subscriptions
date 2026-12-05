@@ -84,7 +84,7 @@ func (s *Store) ProxySubscriptionData() (*model.ProxySubscriptionData, error) {
 func proxyData(ctx context.Context, q querier) (*model.ProxySubscriptionData, error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, name, monthly_price, expiration_date, website, notes, status,
-		       created_at, updated_at
+		       created_at, updated_at, rating
 		FROM proxy_subscriptions ORDER BY rowid`)
 	if err != nil {
 		return nil, fmt.Errorf("query proxy subscriptions: %w", err)
@@ -99,7 +99,7 @@ func proxyData(ctx context.Context, q querier) (*model.ProxySubscriptionData, er
 		var sub model.ProxySubscription
 		if err := rows.Scan(
 			&sub.ID, &sub.Name, &sub.MonthlyPrice, &sub.ExpirationDate,
-			&sub.Website, &sub.Notes, &sub.Status, &sub.CreatedAt, &sub.UpdatedAt,
+			&sub.Website, &sub.Notes, &sub.Status, &sub.CreatedAt, &sub.UpdatedAt, &sub.Rating,
 		); err != nil {
 			return nil, err
 		}
@@ -182,10 +182,10 @@ func writeProxyDataTx(ctx context.Context, tx *sql.Tx, data *model.ProxySubscrip
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO proxy_subscriptions(
 				id, name, monthly_price, expiration_date, website, notes, status,
-				created_at, updated_at
-			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				created_at, updated_at, rating
+			) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			sub.ID, sub.Name, sub.MonthlyPrice, sub.ExpirationDate, sub.Website,
-			sub.Notes, sub.Status, sub.CreatedAt, sub.UpdatedAt,
+			sub.Notes, sub.Status, sub.CreatedAt, sub.UpdatedAt, sub.Rating,
 		); err != nil {
 			return fmt.Errorf("insert proxy subscription %q: %w", sub.Name, err)
 		}

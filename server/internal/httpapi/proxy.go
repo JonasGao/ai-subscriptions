@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"ai-subscriptions/internal/model"
+	"ai-subscriptions/internal/proxy"
 	"ai-subscriptions/internal/store"
 )
 
@@ -43,17 +44,18 @@ func mountProxyRoutes(api chi.Router, service ProxyService) {
 // distinguish "not supplied" (leave unchanged on PUT) from an explicit empty
 // value (clear the field), matching the old route's undefined filtering.
 type proxySubscriptionPayload struct {
-	Name           *string   `json:"name"`
-	MonthlyPrice   *float64  `json:"monthlyPrice"`
-	ExpirationDate *string   `json:"expirationDate"`
-	Website        *string   `json:"website"`
-	Notes          *string   `json:"notes"`
-	Status         *string   `json:"status"`
-	TagNames       *[]string `json:"tagNames"`
+	Name           *string         `json:"name"`
+	MonthlyPrice   *float64        `json:"monthlyPrice"`
+	ExpirationDate *string         `json:"expirationDate"`
+	Website        *string         `json:"website"`
+	Notes          *string         `json:"notes"`
+	Status         *string         `json:"status"`
+	Rating         json.RawMessage `json:"rating"`
+	TagNames       *[]string       `json:"tagNames"`
 }
 
-func (p proxySubscriptionPayload) input() store.ProxySubscriptionInput {
-	return store.ProxySubscriptionInput{
+func (p proxySubscriptionPayload) input(w http.ResponseWriter) (store.ProxySubscriptionInput, bool) {
+	input := store.ProxySubscriptionInput{
 		Name:           p.Name,
 		MonthlyPrice:   p.MonthlyPrice,
 		ExpirationDate: p.ExpirationDate,
@@ -62,6 +64,14 @@ func (p proxySubscriptionPayload) input() store.ProxySubscriptionInput {
 		Status:         p.Status,
 		TagNames:       p.TagNames,
 	}
+	if p.Rating != nil {
+		if err := json.Unmarshal(p.Rating, &input.Rating); err != nil {
+			writeProxyError(w, proxy.ErrRatingInvalid, "")
+			return store.ProxySubscriptionInput{}, false
+		}
+		input.ClearRating = input.Rating == nil
+	}
+	return input, true
 }
 
 func decodeProxyPayload(w http.ResponseWriter, r *http.Request) (proxySubscriptionPayload, bool) {
@@ -95,7 +105,11 @@ func handleProxySubscriptionCreate(service ProxyService) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		created, err := service.CreateProxySubscription(payload.input())
+		input, ok := payload.input(w)
+		if !ok {
+			return
+		}
+		created, err := service.CreateProxySubscription(input)
 		if err != nil {
 			writeProxyError(w, err, "Failed to create proxy subscription")
 			return
@@ -129,7 +143,11 @@ func handleProxySubscriptionUpdate(service ProxyService) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		updated, err := service.UpdateProxySubscription(chi.URLParam(r, "id"), payload.input())
+		input, ok := payload.input(w)
+		if !ok {
+			return
+		}
+		updated, err := service.UpdateProxySubscription(chi.URLParam(r, "id"), input)
 		if err != nil {
 			writeProxyError(w, err, "Failed to update proxy subscription")
 			return

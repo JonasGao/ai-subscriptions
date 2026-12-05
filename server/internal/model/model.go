@@ -84,7 +84,7 @@ type ToolData struct {
 	Tools []Tool `json:"tools"`
 }
 
-// ProxySubscription is a manually-tracked proxy purchase (ADR-0009).
+// ProxySubscription is a tracked proxy purchase (ADR-0009).
 type ProxySubscription struct {
 	ID             string  `json:"id"`
 	Name           string  `json:"name"`
@@ -93,6 +93,7 @@ type ProxySubscription struct {
 	Website        string  `json:"website,omitempty"`
 	Notes          string  `json:"notes,omitempty"`
 	Status         string  `json:"status"`
+	Rating         *int    `json:"rating,omitempty"`
 	// tagIds is always an array on the wire (the old stack normalises missing
 	// tagIds to []), so this field deliberately has no omitempty.
 	TagIDs    []string `json:"tagIds"`

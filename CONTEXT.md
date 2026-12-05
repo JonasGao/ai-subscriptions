@@ -16,7 +16,7 @@ A recurring or one-time service subscription to an AI provider.
 _Avoid_: Account. ("Plan" was formerly avoided as a synonym for Subscription; it is now a distinct term — see below.)
 
 **Proxy Subscription**:
-A separately managed purchase of proxy access, tracked by its name, monthly price, optional expiration date, website, notes, and manual usage status. An absent expiration date represents an unlimited-duration, traffic-based subscription. A Proxy Subscription is not an AI Subscription and does not have a Provider, Plan, quota window, or usage query.
+A separately managed purchase of proxy access, tracked by its name, monthly price, usage status, tags, and optional expiration date, website, notes, and rating.
 _Avoid_: Proxy Account, Proxy Plan
 
 **Proxy Subscription Tag**:
@@ -24,16 +24,19 @@ A reusable, case-sensitive descriptor used only to comment on or mark Proxy Subs
 _Avoid_: Proxy label, Proxy category
 
 **Proxy Subscription Status**:
-The manually maintained lifecycle state of a Proxy Subscription: Unused, In Use, or Expired. The status is not inferred from dates.
+The lifecycle state of a Proxy Subscription, which the user can set to Unused, In Use, or Expired. An In Use subscription with an expiration date automatically becomes Expired at Beijing midnight following that date.
 _Avoid_: Proxy subscription state
 
 **Proxy Subscription Expiration**:
-The optional calendar date through which a Proxy Subscription is available. Only this date is persisted when present; a start date and subscription duration may be used as temporary form inputs to calculate it. An absent expiration date means unlimited duration. Expiration is displayed as date information and does not change Proxy Subscription Status automatically.
+The final calendar day of a Proxy Subscription's validity, inclusive. An absent expiration date represents an unlimited-duration, traffic-based subscription.
 _Avoid_: Proxy renewal date, proxy reset date
 
 **Proxy Subscription Date Notice**:
-An informational notice derived from the persisted expiration date. It is shown for an In Use Proxy Subscription when its expiration date has passed, but is not shown for an Unused Proxy Subscription and never changes status.
+An informational notice that reports an In Use Proxy Subscription's expiration date relative to today.
 _Avoid_: Automatic expiration status
+
+**Proxy Subscription Rating**:
+The user's optional rating of a Proxy Subscription, expressed as a whole number from one to five stars. The user can change or clear the rating.
 
 **Tag**:
 A reusable, case-sensitive descriptor for evaluating or characterizing subscriptions. A Tag may describe zero or more subscriptions and remains part of the available vocabulary while unused.

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"ai-subscriptions/internal/model"
 )
 
 func textPtr(v string) *string          { return &v }
@@ -35,6 +37,81 @@ func openProxyTestStore(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+func TestProxyExpirationAtBeijingMidnight(t *testing.T) {
+	now := time.Date(2026, 12, 5, 15, 59, 59, 0, time.UTC)
+	s, err := Open(filepath.Join(t.TempDir(), "proxy.db"), WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	cases := []struct{ name, date, status, after string }{
+		{"due", "2026-12-05", "in-use", "expired"},
+		{"future", "2026-12-06", "in-use", "in-use"},
+		{"unlimited", "", "in-use", "in-use"},
+		{"unused", "2026-12-05", "unused", "unused"},
+		{"expired", "2026-12-05", "expired", "expired"},
+	}
+	for _, c := range cases {
+		_, err := s.CreateProxySubscription(ProxySubscriptionInput{
+			Name: &c.name, ExpirationDate: &c.date, Status: &c.status, MonthlyPrice: pricePtr(0),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.ExpireProxySubscriptions(); err != nil {
+		t.Fatal(err)
+	}
+	assertStatuses := func(items []model.ProxySubscription, afterMidnight bool) {
+		t.Helper()
+		if len(items) != len(cases) {
+			t.Fatalf("got %d subscriptions, want %d", len(items), len(cases))
+		}
+		for i, item := range items {
+			want := cases[i].status
+			if afterMidnight {
+				want = cases[i].after
+			}
+			if item.Status != want {
+				t.Errorf("%s status = %s, want %s", item.Name, item.Status, want)
+			}
+		}
+	}
+	items, err := s.ProxySubscriptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStatuses(items, false)
+	now = now.Add(time.Second)
+	items, err = s.ProxySubscriptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStatuses(items, true)
+	due, err := s.ProxySubscriptionByID(items[0].ID)
+	if err != nil || due == nil || due.Status != "expired" {
+		t.Fatalf("lookup = %v, %v, want expired", due, err)
+	}
+	if err := s.ExpireProxySubscriptions(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := s.ProxySubscriptionData()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertStatuses(data.Subscriptions, true)
+
+	renewed, err := s.UpdateProxySubscription(due.ID, ProxySubscriptionInput{ExpirationDate: textPtr("2027-01-05")})
+	if err != nil || renewed == nil || renewed.Status != "expired" {
+		t.Fatalf("renewal = %v, %v, want expired", renewed, err)
+	}
+	activated, err := s.UpdateProxySubscription(due.ID, ProxySubscriptionInput{Status: textPtr("in-use")})
+	if err != nil || activated == nil || activated.Status != "in-use" {
+		t.Fatalf("manual activation = %v, %v, want in-use", activated, err)
+	}
 }
 
 // proxy-subscriptions.test.ts: "creates, updates, and deletes independent proxy

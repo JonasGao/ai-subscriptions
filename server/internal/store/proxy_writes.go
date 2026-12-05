@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -26,6 +27,8 @@ type ProxySubscriptionInput struct {
 	Website        *string
 	Notes          *string
 	Status         *string
+	Rating         *int
+	ClearRating    bool
 	// TagNames, when non-nil, replaces the subscription's tag set and creates
 	// any missing catalog entries.
 	TagNames *[]string
@@ -44,7 +47,27 @@ func (s *Store) ProxySubscriptions() ([]model.ProxySubscription, error) {
 	if err != nil {
 		return nil, err
 	}
+	today := proxy.TodayDate(s.now())
+	for i := range data.Subscriptions {
+		sub := &data.Subscriptions[i]
+		sub.Status = proxy.EffectiveStatus(sub.Status, sub.ExpirationDate, today)
+	}
 	return data.Subscriptions, nil
+}
+
+// ExpireProxySubscriptions persists overdue In Use records. Reads use the same
+// calendar boundary even before the next background tick.
+func (s *Store) ExpireProxySubscriptions() error {
+	now := s.now()
+	_, err := s.db.Exec(`
+		UPDATE proxy_subscriptions SET status = ?, updated_at = ?
+		WHERE status = ? AND date(expiration_date, '+0 days') = expiration_date AND expiration_date < ?`,
+		proxy.Expired, model.FormatTimestamp(now), proxy.InUse, proxy.TodayDate(now),
+	)
+	if err != nil {
+		return fmt.Errorf("expire proxy subscriptions: %w", err)
+	}
+	return nil
 }
 
 // ProxySubscriptionByID returns one proxy subscription, or nil when absent.
@@ -92,7 +115,6 @@ func (s *Store) CreateProxySubscription(input ProxySubscriptionInput) (*model.Pr
 		return nil, err
 	}
 
-	now := s.nowISO()
 	created := model.ProxySubscription{
 		ID:             newID(),
 		Name:           strings.TrimSpace(*input.Name),
@@ -101,12 +123,16 @@ func (s *Store) CreateProxySubscription(input ProxySubscriptionInput) (*model.Pr
 		Website:        derefString(input.Website),
 		Notes:          derefString(input.Notes),
 		Status:         defaultString(derefString(input.Status), proxy.Unused),
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		Rating:         input.Rating,
 	}
 
 	err = s.updateProxyData(func(data *model.ProxySubscriptionData) error {
-		created.TagIDs = resolveProxyTagIDs(data, names, now)
+		now := s.now()
+		timestamp := model.FormatTimestamp(now)
+		created.CreatedAt = timestamp
+		created.UpdatedAt = timestamp
+		created.Status = proxy.EffectiveStatus(created.Status, created.ExpirationDate, proxy.TodayDate(now))
+		created.TagIDs = resolveProxyTagIDs(data, names, timestamp)
 		data.Subscriptions = append(data.Subscriptions, created)
 		return nil
 	})
@@ -141,6 +167,9 @@ func (s *Store) UpdateProxySubscription(id string, input ProxySubscriptionInput)
 		}
 		existing := data.Subscriptions[index]
 		next := existing
+		now := s.now()
+		today := proxy.TodayDate(now)
+		next.Status = proxy.EffectiveStatus(next.Status, next.ExpirationDate, today)
 
 		if input.Name != nil {
 			next.Name = strings.TrimSpace(*input.Name)
@@ -160,12 +189,18 @@ func (s *Store) UpdateProxySubscription(id string, input ProxySubscriptionInput)
 		if input.Status != nil {
 			next.Status = *input.Status
 		}
+		next.Status = proxy.EffectiveStatus(next.Status, next.ExpirationDate, today)
+		if input.ClearRating {
+			next.Rating = nil
+		} else if input.Rating != nil {
+			next.Rating = input.Rating
+		}
 		if input.TagNames != nil {
-			next.TagIDs = resolveProxyTagIDs(data, names, s.nowISO())
+			next.TagIDs = resolveProxyTagIDs(data, names, model.FormatTimestamp(now))
 		} else {
 			next.TagIDs = existing.TagIDs
 		}
-		next.UpdatedAt = s.nowISO()
+		next.UpdatedAt = model.FormatTimestamp(now)
 
 		data.Subscriptions[index] = next
 		copied := next
@@ -323,6 +358,7 @@ func (input ProxySubscriptionInput) fields() proxy.Fields {
 		Website:        input.Website,
 		Notes:          input.Notes,
 		Status:         input.Status,
+		Rating:         input.Rating,
 	}
 }
 

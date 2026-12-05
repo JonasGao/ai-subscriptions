@@ -63,6 +63,9 @@ func run() error {
 	} else {
 		log.Printf("backup snapshot: %s", snapshot)
 	}
+	if err := db.ExpireProxySubscriptions(); err != nil {
+		log.Printf("startup proxy expiration check failed: %v", err)
+	}
 
 	// Authentication: seed account, password change and stateless HMAC
 	// session cookies (ADR-0018). An unset NEXTAUTH_SECRET falls back to a
@@ -100,6 +103,7 @@ func run() error {
 	calibrator := calibration.New(db, crypto.NewFromEnv(os.Getenv), nil)
 	dispatcher := notify.NewDispatcher(db, notify.NewHTTPSender(nil), notify.DefaultFeishuClient())
 	go scheduler.Run(ctx, 5*time.Minute, func() error {
+		expirationErr := db.ExpireProxySubscriptions()
 		triggers, resetErr := db.ProcessResetTick()
 		if resetErr == nil && len(triggers) > 0 {
 			log.Printf("reset tick: %d trigger(s)", len(triggers))
@@ -115,10 +119,10 @@ func run() error {
 		// the two phases in separate try/catch blocks).
 		subscriptions, subsErr := db.Subscriptions()
 		if subsErr != nil {
-			return errors.Join(resetErr, subsErr)
+			return errors.Join(expirationErr, resetErr, subsErr)
 		}
 		notifyErr := dispatcher.RunNotificationTick(ctx, subscriptions, triggers)
-		return errors.Join(resetErr, notifyErr)
+		return errors.Join(expirationErr, resetErr, notifyErr)
 	}, func(err error) {
 		log.Printf("scheduler tick failed: %v", err)
 	})
