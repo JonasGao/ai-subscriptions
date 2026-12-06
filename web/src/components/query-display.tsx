@@ -149,15 +149,6 @@ export function oneTimeProgress(
   balance: BalanceResult | null,
   fallbackCurrent: number | null
 ): { current: number | null; total: number | null } {
-  if (subscription.topUps === undefined) {
-    const current = balance?.balanceInfos[0]
-      ? Number(balance.balanceInfos[0].available)
-      : fallbackCurrent;
-    return {
-      current: Number.isFinite(current) ? current : null,
-      total: subscription.price > 0 ? subscription.price : null,
-    };
-  }
   const entries = (subscription.topUps ?? [])
     .filter((entry) => Number.isFinite(entry.amount) && entry.amount > 0)
     .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));

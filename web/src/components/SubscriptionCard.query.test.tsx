@@ -531,6 +531,7 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
         price: 200,
         balance: 50,
         hasCredentials: false,
+        topUps: [{ id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" }],
       })
     );
 
@@ -666,6 +667,7 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
         price: 200,
         balance: 50,
         hasCredentials: false,
+        topUps: [{ id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" }],
       })
     );
 
@@ -694,7 +696,12 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
     );
 
     const { result } = renderCard(
-      makeSubscription({ price: 100, balance: 90, balanceCurrency: "CNY" })
+      makeSubscription({
+        price: 100,
+        balance: 90,
+        balanceCurrency: "CNY",
+        topUps: [{ id: "initial", amount: 100, occurredAt: "2025-01-01T00:00:00Z" }],
+      })
     );
 
     await waitFor(
@@ -710,15 +717,33 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
     const { result } = renderCard(
       makeSubscription({
         provider: "anthropic",
-        price: 100,
-        balance: 130,
+        price: 200,
+        balance: 250,
         hasCredentials: false,
+        topUps: [
+          { id: "first", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+          { id: "second", amount: 100, occurredAt: "2025-02-01T00:00:00Z" },
+        ],
       })
     );
 
     expect(result.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "100"
     );
+  });
+
+  it("hides progress when the subscription response has no recharge records", () => {
+    const subscription = makeSubscription({
+      provider: "anthropic",
+      price: 100,
+      balance: 50,
+      hasCredentials: false,
+    });
+    delete subscription.topUps;
+
+    const { result } = renderCard(subscription);
+
+    expect(result.queryByRole("progressbar")).toBeNull();
   });
 
   it("hides the bar and the detail band when neither a query nor a filled balance exists", () => {
