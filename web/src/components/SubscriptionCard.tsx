@@ -16,6 +16,7 @@ import { getAmountPercent } from "../subscriptions/usage";
 import {
   BalanceInfoRows,
   oneTimeBalance,
+  oneTimeProgress,
   QuotaProgress,
   UsageWarnings,
   UsageWindows,
@@ -201,9 +202,11 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     );
 
   // 一次性订阅的额度进度：当前值取实时查询到的可用额度，没查过就用台账里
-  // 填写的余额；总值就是充值金额（price）。当前值超过总值按 100% 计。
-  const quotaCurrent = () => balanceLabel().amount;
-  const quotaTotal = () => props.subscription.price;
+  // 填写的余额；总值从当前 FIFO 充值批次起算。当前值超过总值按 100% 计。
+  const quotaProgress = () =>
+    oneTimeProgress(props.subscription, query.balance(), balanceLabel().amount);
+  const quotaCurrent = () => quotaProgress().current;
+  const quotaTotal = () => quotaProgress().total;
   const hasQuotaProgress = () =>
     !isRecurring() && getAmountPercent(quotaCurrent(), quotaTotal()) !== null;
 
