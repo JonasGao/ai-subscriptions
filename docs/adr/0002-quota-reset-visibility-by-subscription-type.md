@@ -107,4 +107,4 @@ No other changes needed.
 ## Related Decisions
 
 - [ADR-0001: Per-Subscription Quota Reset Schedules](0001-per-subscription-quota-reset.md) — Established the quota reset feature
-- Domain model defined in `docs/UBIQUITOUS_LANGUAGE.md`
+- Domain vocabulary and relationships are defined in `GLOSSARY.md`

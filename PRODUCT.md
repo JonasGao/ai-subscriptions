@@ -30,7 +30,7 @@ init 中曾提出「厂商中立的额度控制台」「本地重置时间校准
 - 单个 Go 二进制内含 `go:embed` 的 SolidJS SPA；`DATA_DIR` 下为 `ai-subscriptions.db`（SQLite/WAL）与 `backups/` 快照（保留 10 份）。首次启动遇到旧 `*.json` 先做快照再单向导入，之后不再读 JSON。
 - 认证：默认 `admin/admin123`，首次登录强制改密；7 天无状态 HMAC 签名 cookie。凭据以 AES-256-CBC 加密，密钥由 `NEXTAUTH_SECRET` 派生，密文与旧栈字节级兼容。
 - 日常操作：订阅增删改查、按分类/状态筛选、支出统计、7 天内续费提醒、工具清单、代理订阅与其专属标签、用量/余额/模型查询、重置计划与校准、飞书应用机器人通知与 WS 监听。
-- 界面与文档以中文为主；领域术语以 `CONTEXT.md`、`GLOSSARY.md`、`docs/UBIQUITOUS_LANGUAGE.md` 为准（如 Subscription 避免称 Account，Plan 避免称套餐）。
+- 界面与文档以中文为主；领域词汇以 `GLOSSARY.md` 为准，领域决策见 `docs/adr/`（如 Subscription 避免称 Account，Plan 避免称套餐）。
 - 开发与验证：`make build` / `make test` / `make run`；分栈为 `cd server && go test ./...`、`npm --prefix web test`、`npm --prefix web run dev`（/api 代理到 127.0.0.1:3000）。
 
 ## Capabilities and Constraints
@@ -56,8 +56,8 @@ init 中曾提出「厂商中立的额度控制台」「本地重置时间校准
 
 ## Evidence on Hand
 
-- `CONTEXT.md`、`GLOSSARY.md`、`docs/UBIQUITOUS_LANGUAGE.md`：统一语言与关系。
-- `docs/adr/0001–0018`：架构、领域与范围决策；`docs/rewrite-plan.md`、`docs/cutover-migration-drill.md`：重写与迁移记录。
+- `GLOSSARY.md`：统一领域词汇与概念关系。
+- `docs/adr/0001–0019`：架构、领域与范围决策；`docs/rewrite-plan.md`、`docs/cutover-migration-drill.md`：重写与迁移记录。
 - `docs/parity-matrix.md`（582 例）、`docs/smoke-checklist.md`、`docs/walkthrough.md`：行为规范与验收。
 - `README.md`、`AGENTS.md`：功能清单、部署与开发约定。
 - `docs/screenshots/*.png`：演示数据截图（浅色/深色订阅列表、订阅表单、工具、代理订阅、登录）。

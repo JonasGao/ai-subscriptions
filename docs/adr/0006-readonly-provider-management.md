@@ -34,4 +34,4 @@ That design has a hard blocker: the usage/balance query handlers in `lib/provide
 ## Related Decisions
 
 - [ADR-0005: Provider Plans](0005-provider-plans.md) — introduced the handler registry keyed by `providerId:planId` that this decision treats as the hard-binding blocker
-- Domain model defined in `CONTEXT.md` and `docs/UBIQUITOUS_LANGUAGE.md`
+- Domain vocabulary and relationships are defined in `GLOSSARY.md`

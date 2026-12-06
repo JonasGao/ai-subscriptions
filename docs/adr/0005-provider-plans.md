@@ -36,4 +36,4 @@ Moonshot is the second case: its usage query (`api.kimi.com/coding/v1/usages`) i
 ## Related Decisions
 
 - [ADR-0002: Quota Reset Schedule Visibility by Subscription Type](0002-quota-reset-visibility-by-subscription-type.md) — the contrasting "hide UI, preserve data" rule; Plans deliberately do the opposite (clear on type switch)
-- Domain model defined in `CONTEXT.md` and `docs/UBIQUITOUS_LANGUAGE.md`
+- Domain vocabulary and relationships are defined in `GLOSSARY.md`
