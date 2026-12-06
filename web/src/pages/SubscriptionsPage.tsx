@@ -36,6 +36,7 @@ import type {
   SubscriptionFormData,
   SubscriptionStatus,
   Tag,
+  TopUpChange,
 } from "../subscriptions/types";
 
 const SELECTED_CATEGORY_KEY = "selectedCategory";
@@ -270,19 +271,29 @@ export const SubscriptionsPage: Component = () => {
   };
 
   const handleTopUpChange = async (
-    operation: "create" | "update" | "delete",
     subscriptionId: string,
-    topUpId?: string,
-    amount?: number,
-    occurredAt?: string
+    change: TopUpChange
   ): Promise<Subscription> => {
     let updated: Subscription;
-    if (operation === "create") {
-      updated = await createTopUp(subscriptionId, amount!, occurredAt!);
-    } else if (operation === "update") {
-      updated = await updateTopUp(subscriptionId, topUpId!, amount!, occurredAt!);
-    } else {
-      updated = await deleteTopUp(subscriptionId, topUpId!);
+    switch (change.operation) {
+      case "create":
+        updated = await createTopUp(
+          subscriptionId,
+          change.amount,
+          change.occurredAt
+        );
+        break;
+      case "update":
+        updated = await updateTopUp(
+          subscriptionId,
+          change.topUpId,
+          change.amount,
+          change.occurredAt
+        );
+        break;
+      case "delete":
+        updated = await deleteTopUp(subscriptionId, change.topUpId);
+        break;
     }
     handleSubscriptionUpdate(updated);
     return updated;
@@ -483,8 +494,8 @@ export const SubscriptionsPage: Component = () => {
                         onStatusChange={handleStatusChange}
                         onBalanceUpdate={handleBalanceUpdate}
                         onSubscriptionUpdate={handleSubscriptionUpdate}
-                        onTopUpChange={(operation, topUpId, amount, occurredAt) =>
-                          handleTopUpChange(operation, subscription.id, topUpId, amount, occurredAt)
+                        onTopUpChange={(change) =>
+                          handleTopUpChange(subscription.id, change)
                         }
                         onScheduleToggle={handleScheduleToggle}
                       />

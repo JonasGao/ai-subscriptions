@@ -63,42 +63,249 @@ function baseStubs(subs: Subscription[]) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("订阅列表页", () => {
+  it("updates a queried balance and its progress after appending a top-up", async () => {
+    const original = subscription({
+      id: "prepaid",
+      name: "Prepaid",
+      subscriptionType: "one-time",
+      billingCycle: undefined,
+      price: 300,
+      balance: 100,
+      hasCredentials: true,
+      topUps: [
+        { id: "first", amount: 100, occurredAt: "2026-01-01T00:00:00.000Z" },
+        { id: "second", amount: 100, occurredAt: "2026-02-01T00:00:00.000Z" },
+        { id: "third", amount: 100, occurredAt: "2026-03-01T00:00:00.000Z" },
+      ],
+    });
+    const appended = {
+      ...original,
+      price: 325,
+      balance: 205,
+      topUps: [
+        ...original.topUps!,
+        { id: "fourth", amount: 25, occurredAt: "2026-04-01T00:00:00.000Z" },
+      ],
+    };
+    stubFetch({
+      ...baseStubs([original]),
+      "GET /api/providers": {
+        body: [
+          {
+            id: "moonshot",
+            name: "月之暗面",
+            balanceApiUrl: "https://api.moonshot.cn/v1/users/me/balance",
+            plans: [{ id: "kimi-code", name: "Kimi Code" }],
+          },
+        ],
+      },
+      "GET /api/subscriptions/prepaid/balance": {
+        body: {
+          provider: "moonshot",
+          isAvailable: true,
+          balanceInfos: [
+            {
+              currency: "CNY",
+              available: "180",
+              total: null,
+              toppedUp: "150",
+              granted: "30",
+              used: null,
+              frozen: null,
+            },
+          ],
+        },
+      },
+      "POST /api/subscriptions/prepaid/top-ups": {
+        status: 201,
+        body: appended,
+      },
+    });
+
+    renderAt("/subscriptions");
+
+    expect(await screen.findByText("150 / 200")).toBeTruthy();
+    expect(
+      screen.getByText("¥180.00", { selector: ".balance-amount" })
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "追加充值" }));
+    fireEvent.input(screen.getByLabelText("充值金额"), {
+      target: { value: "25" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "保存" }).closest("form")!
+    );
+
+    expect(await screen.findByText("175 / 225")).toBeTruthy();
+    expect(screen.getAllByText("¥325.00")).toHaveLength(2);
+    expect(screen.getAllByText("¥205.00")).toHaveLength(2);
+  });
+
   it("appends, edits and deletes top-ups from the one-time subscription card", async () => {
     const original = subscription({
-      id: "prepaid", name: "Prepaid", subscriptionType: "one-time", price: 10, balance: 4,
-      topUps: [{ id: "first", amount: 10, occurredAt: "2026-01-01T00:00:00.000Z" }],
+      id: "prepaid",
+      name: "Prepaid",
+      subscriptionType: "one-time",
+      price: 10,
+      balance: 4,
+      topUps: [
+        { id: "first", amount: 10, occurredAt: "2026-01-01T00:00:00.000Z" },
+      ],
     });
-    const appended = { ...original, price: 15, balance: 9, topUps: [...original.topUps!, { id: "second", amount: 5, occurredAt: "2026-02-01T00:00:00.000Z" }] };
-    const edited = { ...appended, price: 17, topUps: [...original.topUps!, { id: "second", amount: 7, occurredAt: "2026-02-01T00:00:00.000Z" }] };
+    const appended = {
+      ...original,
+      price: 15,
+      balance: 9,
+      topUps: [
+        ...original.topUps!,
+        { id: "second", amount: 5, occurredAt: "2026-02-01T00:00:00.000Z" },
+      ],
+    };
+    const edited = {
+      ...appended,
+      price: 17,
+      topUps: [
+        ...original.topUps!,
+        { id: "second", amount: 7, occurredAt: "2026-02-01T00:00:00.000Z" },
+      ],
+    };
     const deleted = { ...edited, price: 10, topUps: original.topUps };
     const fetchMock = stubFetch({
       ...baseStubs([original]),
-      "POST /api/subscriptions/prepaid/top-ups": { status: 201, body: appended },
+      "POST /api/subscriptions/prepaid/top-ups": {
+        status: 201,
+        body: appended,
+      },
       "PUT /api/subscriptions/prepaid/top-ups/second": { body: edited },
       "DELETE /api/subscriptions/prepaid/top-ups/second": { body: deleted },
     });
     renderAt("/subscriptions");
     await screen.findByRole("heading", { name: "Prepaid" });
     fireEvent.click(screen.getByRole("button", { name: "追加充值" }));
-    fireEvent.input(screen.getByLabelText("充值金额"), { target: { value: "5" } });
-    fireEvent.submit(screen.getByRole("button", { name: "保存" }).closest("form")!);
-    expect(await screen.findByRole("status")).toHaveTextContent("充值记录已保存");
+    fireEvent.input(screen.getByLabelText("充值金额"), {
+      target: { value: "5" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "保存" }).closest("form")!
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "充值记录已保存"
+    );
     expect(screen.getAllByText("¥15.00").length).toBeGreaterThan(0);
-    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/top-ups") && init?.method === "POST")).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith("/top-ups") && init?.method === "POST"
+      )
+    ).toBe(true);
 
-    const secondRecord = document.querySelector('.top-up-history li:last-child button') as HTMLButtonElement;
+    const secondRecord = document.querySelector(
+      ".top-up-history li:last-child button"
+    ) as HTMLButtonElement;
     fireEvent.click(secondRecord);
-    fireEvent.input(screen.getByLabelText("充值金额"), { target: { value: "7" } });
-    fireEvent.submit(screen.getByRole("button", { name: "保存" }).closest("form")!);
+    fireEvent.input(screen.getByLabelText("充值金额"), {
+      target: { value: "7" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: "保存" }).closest("form")!
+    );
     expect(await screen.findByText("¥7.00")).toBeTruthy();
 
-    const deleteButton = document.querySelector('.top-up-history li:last-child button.danger') as HTMLButtonElement;
+    const deleteButton = document.querySelector(
+      ".top-up-history li:last-child button.danger"
+    ) as HTMLButtonElement;
     fireEvent.click(deleteButton);
-    expect(await screen.findByRole("status")).toHaveTextContent("充值记录已删除");
-    expect(fetchMock.mock.calls.some(([url, init]) => String(url).endsWith("/top-ups/second") && init?.method === "DELETE")).toBe(true);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "充值记录已删除"
+    );
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith("/top-ups/second") && init?.method === "DELETE"
+      )
+    ).toBe(true);
+  });
+
+  it("displays and saves top-up times in the local time zone", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    const original = subscription({
+      id: "prepaid",
+      name: "Prepaid",
+      subscriptionType: "one-time",
+      price: 10,
+      topUps: [
+        { id: "first", amount: 10, occurredAt: "2026-02-01T00:30:00.000Z" },
+      ],
+    });
+    const updated = {
+      ...original,
+      topUps: [
+        { id: "first", amount: 10, occurredAt: "2026-02-01T01:45:00.000Z" },
+      ],
+    };
+    const fetchMock = stubFetch({
+      ...baseStubs([original]),
+      "PUT /api/subscriptions/prepaid/top-ups/first": { body: updated },
+    });
+    renderAt("/subscriptions");
+
+    await screen.findByRole("heading", { name: "Prepaid" });
+    fireEvent.click(document.querySelector(".top-up-history button")!);
+    const occurredAt = screen.getByLabelText("发生时间") as HTMLInputElement;
+    expect(occurredAt.value).toBe("2026-01-31T16:30");
+
+    fireEvent.input(occurredAt, { target: { value: "" } });
+    expect(occurredAt.value).toBe("");
+    fireEvent.submit(occurredAt.closest("form")!);
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "请输入有效的充值金额和时间"
+    );
+
+    fireEvent.input(occurredAt, {
+      target: { value: "2026-01-31T17:45" },
+    });
+    fireEvent.submit(occurredAt.closest("form")!);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "充值记录已保存"
+    );
+    const updateCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/top-ups/first") && init?.method === "PUT"
+    );
+    expect(JSON.parse(String(updateCall?.[1]?.body))).toMatchObject({
+      occurredAt: "2026-02-01T01:45:00.000Z",
+    });
+  });
+
+  it("keeps delete feedback visible after removing the final top-up", async () => {
+    const original = subscription({
+      id: "prepaid",
+      name: "Prepaid",
+      subscriptionType: "one-time",
+      price: 10,
+      balance: 0,
+      topUps: [
+        { id: "only", amount: 10, occurredAt: "2026-01-01T00:00:00.000Z" },
+      ],
+    });
+    const deleted = { ...original, price: 0, topUps: [] };
+    stubFetch({
+      ...baseStubs([original]),
+      "DELETE /api/subscriptions/prepaid/top-ups/only": { body: deleted },
+    });
+    renderAt("/subscriptions");
+
+    await screen.findByRole("heading", { name: "Prepaid" });
+    fireEvent.click(document.querySelector(".top-up-history button.danger")!);
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "充值记录已删除"
+    );
   });
 
   it("renders subscriptions and their tags from the API", async () => {

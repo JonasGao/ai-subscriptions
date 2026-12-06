@@ -41,8 +41,10 @@ func (s *Store) CreateTopUp(subscriptionID string, amount float64, occurredAt st
 		if balance.Valid {
 			newBalance += balance.Float64
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE subscriptions SET balance = ?, updated_at = ? WHERE id = ?", newBalance, s.nowISO(), subscriptionID)
-		return err
+		if err := updateTopUpAggregate(ctx, tx, subscriptionID, s.nowISO(), &newBalance); err != nil {
+			return fmt.Errorf("update subscription top-up total: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -62,6 +64,9 @@ func (s *Store) UpdateTopUp(subscriptionID, topUpID string, amount float64, occu
 		if _, err := tx.ExecContext(ctx, "UPDATE top_up_entries SET amount = ?, occurred_at = ? WHERE id = ? AND subscription_id = ?", amount, occurredAt, topUpID, subscriptionID); err != nil {
 			return fmt.Errorf("update top-up: %w", err)
 		}
+		if err := updateTopUpAggregate(ctx, tx, subscriptionID, s.nowISO(), nil); err != nil {
+			return fmt.Errorf("update subscription top-up total: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
@@ -79,12 +84,32 @@ func (s *Store) DeleteTopUp(subscriptionID, topUpID string) (*model.Subscription
 		if _, err := tx.ExecContext(ctx, "DELETE FROM top_up_entries WHERE id = ? AND subscription_id = ?", topUpID, subscriptionID); err != nil {
 			return fmt.Errorf("delete top-up: %w", err)
 		}
+		if err := updateTopUpAggregate(ctx, tx, subscriptionID, s.nowISO(), nil); err != nil {
+			return fmt.Errorf("update subscription top-up total: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.SubscriptionByID(subscriptionID)
+}
+
+func updateTopUpAggregate(
+	ctx context.Context,
+	tx *sql.Tx,
+	subscriptionID string,
+	updatedAt string,
+	balance *float64,
+) error {
+	_, err := tx.ExecContext(ctx, `UPDATE subscriptions
+		SET price = (
+			SELECT COALESCE(SUM(amount), 0)
+			FROM top_up_entries
+			WHERE subscription_id = ?
+		), balance = COALESCE(?, balance), updated_at = ?
+		WHERE id = ?`, subscriptionID, nullableFloat(balance), updatedAt, subscriptionID)
+	return err
 }
 
 func ensureOneTimeTopUp(ctx context.Context, tx *sql.Tx, subscriptionID, topUpID string) error {

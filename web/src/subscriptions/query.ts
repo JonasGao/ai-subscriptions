@@ -177,6 +177,24 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
     void runQuery();
   };
 
+  const addTopUpToBalance = (amount: number) => {
+    setBalance((current) => {
+      const [first, ...remaining] = current?.balanceInfos ?? [];
+      if (!current || !first) return current;
+
+      const available = Number(first.available);
+      if (!Number.isFinite(available)) return current;
+
+      return {
+        ...current,
+        balanceInfos: [
+          { ...first, available: String(available + amount) },
+          ...remaining,
+        ],
+      };
+    });
+  };
+
   // One auto-query for eligible active subscriptions, fired as soon as the
   // provider catalog is available (the card may mount before it). Runs at most
   // once; calls runQuery directly so it never opens the confirm/edit dialog.
@@ -201,6 +219,7 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
     setConfirmOpen,
     handleQueryClick,
     handleConfirmQuery,
+    addTopUpToBalance,
     /** Exposed for tests/status display: the persisted status the mount gate reads. */
     status: () => options.subscription.status as SubscriptionStatus,
   };
