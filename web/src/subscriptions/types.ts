@@ -26,6 +26,16 @@ export interface TopUpEntry {
   occurredAt: string;
 }
 
+export type TopUpChange =
+  | { operation: "create"; amount: number; occurredAt: string }
+  | {
+      operation: "update";
+      topUpId: string;
+      amount: number;
+      occurredAt: string;
+    }
+  | { operation: "delete"; topUpId: string };
+
 export interface Subscription {
   id: string;
   name: string;

@@ -64,7 +64,7 @@ func TestCreateOneTimeSubscriptionPersistsInitialTopUp(t *testing.T) {
 }
 
 func TestOneTimeTopUpCRUDUpdatesCumulativeAmountAndKnownBalance(t *testing.T) {
-	srv, session, _ := newSubscriptionRouter(t)
+	srv, session, db := newSubscriptionRouter(t)
 	created := request(t, srv, http.MethodPost, "/api/subscriptions",
 		`{"name":"Prepaid","category":"官方订阅","provider":"other","subscriptionType":"one-time","price":100,"balance":40}`, session)
 	if created.Code != http.StatusCreated {
@@ -92,6 +92,9 @@ func TestOneTimeTopUpCRUDUpdatesCumulativeAmountAndKnownBalance(t *testing.T) {
 	if updated["price"] != float64(125) || updated["balance"] != float64(65) {
 		t.Fatalf("after append = %#v, want price 125 and balance 65", updated)
 	}
+	if got := persistedSubscriptionPrice(t, db, id); got != 125 {
+		t.Fatalf("persisted price after append = %v, want 125", got)
+	}
 
 	edited := request(t, srv, http.MethodPut, "/api/subscriptions/"+id+"/top-ups/"+entryID,
 		`{"amount":50,"occurredAt":"2025-12-03T04:05:00.000Z"}`, session)
@@ -102,6 +105,9 @@ func TestOneTimeTopUpCRUDUpdatesCumulativeAmountAndKnownBalance(t *testing.T) {
 	entries := updated["topUps"].([]any)
 	if updated["price"] != float64(150) || updated["balance"] != float64(65) {
 		t.Fatalf("after edit = %#v, want price 150 and unchanged balance 65", updated)
+	}
+	if got := persistedSubscriptionPrice(t, db, id); got != 150 {
+		t.Fatalf("persisted price after edit = %v, want 150", got)
 	}
 	if entries[0].(map[string]any)["id"] != entryID || entries[1].(map[string]any)["id"] != initialID {
 		t.Fatalf("edited entries are not ordered by occurredAt: %#v", entries)
@@ -115,6 +121,22 @@ func TestOneTimeTopUpCRUDUpdatesCumulativeAmountAndKnownBalance(t *testing.T) {
 	if updated["price"] != float64(50) || updated["balance"] != float64(65) || len(updated["topUps"].([]any)) != 1 || updated["topUps"].([]any)[0].(map[string]any)["id"] != entryID {
 		t.Fatalf("after delete = %#v, want one edited entry and unchanged balance 65", updated)
 	}
+	if got := persistedSubscriptionPrice(t, db, id); got != 50 {
+		t.Fatalf("persisted price after delete = %v, want 50", got)
+	}
+
+	deleted = request(t, srv, http.MethodDelete, "/api/subscriptions/"+id+"/top-ups/"+entryID, "", session)
+	if deleted.Code != http.StatusOK {
+		t.Fatalf("delete final top-up status = %d (body=%q)", deleted.Code, deleted.Body.String())
+	}
+	updated = decodeSubscription(t, deleted.Body.Bytes())
+	entries, hasEntries := updated["topUps"].([]any)
+	if updated["price"] != float64(0) || updated["balance"] != float64(65) || (hasEntries && len(entries) != 0) {
+		t.Fatalf("after deleting final top-up = %#v, want zero price, no entries, and balance 65", updated)
+	}
+	if got := persistedSubscriptionPrice(t, db, id); got != 0 {
+		t.Fatalf("persisted price after deleting final top-up = %v, want 0", got)
+	}
 
 	unknown := request(t, srv, http.MethodPost, "/api/subscriptions",
 		`{"name":"Unknown balance","category":"官方订阅","provider":"other","subscriptionType":"one-time","price":10}`, session)
@@ -125,6 +147,18 @@ func TestOneTimeTopUpCRUDUpdatesCumulativeAmountAndKnownBalance(t *testing.T) {
 	if updated["price"] != float64(17) || updated["balance"] != float64(7) {
 		t.Fatalf("unknown balance append = %#v, want price 17 and initial balance 7", updated)
 	}
+}
+
+func persistedSubscriptionPrice(t *testing.T, db *store.Store, subscriptionID string) float64 {
+	t.Helper()
+	var price float64
+	if err := db.DB().QueryRow(
+		"SELECT price FROM subscriptions WHERE id = ?",
+		subscriptionID,
+	).Scan(&price); err != nil {
+		t.Fatalf("read persisted subscription price: %v", err)
+	}
+	return price
 }
 
 func TestTopUpFailuresLeaveSubscriptionUnchangedAndRecurringHasNoTopUps(t *testing.T) {
@@ -159,6 +193,62 @@ func TestTopUpFailuresLeaveSubscriptionUnchangedAndRecurringHasNoTopUps(t *testi
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("recurring top-up status = %d, want 400", bad.Code)
 	}
+}
+
+func TestTopUpAggregateWriteFailuresRollBackLedgerChanges(t *testing.T) {
+	srv, session, db := newSubscriptionRouter(t)
+	created := request(t, srv, http.MethodPost, "/api/subscriptions",
+		`{"name":"Prepaid","category":"官方订阅","provider":"other","subscriptionType":"one-time","price":100,"balance":40}`, session)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create status = %d (body=%q)", created.Code, created.Body.String())
+	}
+	subscription := decodeSubscription(t, created.Body.Bytes())
+	subscriptionID := subscription["id"].(string)
+	entryID := subscription["topUps"].([]any)[0].(map[string]any)["id"].(string)
+
+	if _, err := db.DB().Exec(`CREATE TRIGGER reject_subscription_price_update
+		BEFORE UPDATE OF price ON subscriptions
+		BEGIN
+			SELECT RAISE(ABORT, 'price aggregate write rejected');
+		END`); err != nil {
+		t.Fatalf("create aggregate failure trigger: %v", err)
+	}
+
+	assertUnchanged := func() {
+		t.Helper()
+		read := request(t, srv, http.MethodGet, "/api/subscriptions/"+subscriptionID, "", session)
+		if read.Code != http.StatusOK {
+			t.Fatalf("read after failed write status = %d (body=%q)", read.Code, read.Body.String())
+		}
+		unchanged := decodeSubscription(t, read.Body.Bytes())
+		entries := unchanged["topUps"].([]any)
+		if unchanged["price"] != float64(100) || unchanged["balance"] != float64(40) || len(entries) != 1 || entries[0].(map[string]any)["amount"] != float64(100) {
+			t.Fatalf("subscription after failed write = %#v, want original top-up and balance", unchanged)
+		}
+		if got := persistedSubscriptionPrice(t, db, subscriptionID); got != 100 {
+			t.Fatalf("persisted price after failed write = %v, want 100", got)
+		}
+	}
+
+	added := request(t, srv, http.MethodPost, "/api/subscriptions/"+subscriptionID+"/top-ups",
+		`{"amount":25,"occurredAt":"2026-02-03T04:05:00.000Z"}`, session)
+	if added.Code < http.StatusBadRequest {
+		t.Fatalf("append with rejected aggregate status = %d, want an error", added.Code)
+	}
+	assertUnchanged()
+
+	edited := request(t, srv, http.MethodPut, "/api/subscriptions/"+subscriptionID+"/top-ups/"+entryID,
+		`{"amount":50,"occurredAt":"2026-02-03T04:05:00.000Z"}`, session)
+	if edited.Code < http.StatusBadRequest {
+		t.Fatalf("edit with rejected aggregate status = %d, want an error", edited.Code)
+	}
+	assertUnchanged()
+
+	deleted := request(t, srv, http.MethodDelete, "/api/subscriptions/"+subscriptionID+"/top-ups/"+entryID, "", session)
+	if deleted.Code < http.StatusBadRequest {
+		t.Fatalf("delete with rejected aggregate status = %d, want an error", deleted.Code)
+	}
+	assertUnchanged()
 }
 
 func TestSQLiteMigrationBackfillsLegacyOneTimeTopUp(t *testing.T) {
