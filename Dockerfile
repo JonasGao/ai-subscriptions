@@ -5,8 +5,8 @@
 # docker.io access can point at a mirror (see deploy/docker/README.md):
 #   ~/docker/ai-subscriptions/build.env sets NODE_IMAGE / GO_IMAGE /
 #   RUNTIME_IMAGE / GOPROXY, and deploy/docker/Makefile forwards them.
-ARG NODE_IMAGE=node:24-alpine
-ARG GO_IMAGE=golang:1.27-alpine
+ARG NODE_IMAGE=docker.io/library/node:24-alpine
+ARG GO_IMAGE=docker.io/library/golang:1.27-alpine
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot
 ARG GOPROXY=https://proxy.golang.org,direct
 

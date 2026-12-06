@@ -82,10 +82,10 @@ func TestDockerfileBuildsWebThenGoThenDistroless(t *testing.T) {
 	if len(stages) < 3 {
 		t.Fatalf("Dockerfile has %d stages, want at least 3 (web -> go -> runtime)", len(stages))
 	}
-	if !strings.Contains(src, "ARG NODE_IMAGE=node:24-alpine") {
+	if !strings.Contains(src, "ARG NODE_IMAGE=docker.io/library/node:24-alpine") {
 		t.Error("Dockerfile must keep the NODE_IMAGE build arg (machine mirrors rely on it)")
 	}
-	if !strings.Contains(src, "ARG GO_IMAGE=") {
+	if !strings.Contains(src, "ARG GO_IMAGE=docker.io/library/golang:1.27-alpine") {
 		t.Error("Dockerfile must expose a GO_IMAGE build arg for machine mirrors")
 	}
 	if !strings.Contains(src, "ARG RUNTIME_IMAGE=") {

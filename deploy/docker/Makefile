@@ -5,10 +5,9 @@ DEPLOY_DIR := $(HOME)/docker/${PROJECT_NAME}
 COMPOSE := docker compose --project-directory ${DEPLOY_DIR} -f $(REPO_ROOT)/deploy/docker/docker-compose.yml
 
 # Base images and Go module proxy; machine-level override lives in
-# $(DEPLOY_DIR)/build.env (e.g. NODE_IMAGE=z.my/node:24-alpine where docker.io
-# is unreachable — see README.md).
-NODE_IMAGE ?= node:24-alpine
-GO_IMAGE ?= golang:1.27-alpine
+# $(DEPLOY_DIR)/build.env (see README.md).
+NODE_IMAGE ?= docker.io/library/node:24-alpine
+GO_IMAGE ?= docker.io/library/golang:1.27-alpine
 RUNTIME_IMAGE ?= gcr.io/distroless/static-debian12:nonroot
 GOPROXY ?= https://proxy.golang.org,direct
 -include $(DEPLOY_DIR)/build.env

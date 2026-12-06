@@ -28,20 +28,20 @@ deploy/docker/
 
 `Dockerfile` 的基础镜像不写死，由构建参数决定，默认值对公有源可用：
 
-| 参数            | 默认值                                       | 用途           |
-| --------------- | -------------------------------------------- | -------------- |
-| `NODE_IMAGE`    | `node:24-alpine`                             | 构建 SPA       |
-| `GO_IMAGE`      | `golang:1.27-alpine`                         | 编译单二进制   |
-| `RUNTIME_IMAGE` | `gcr.io/distroless/static-debian12:nonroot`  | 运行（非 root）|
-| `GOPROXY`       | `https://proxy.golang.org,direct`            | Go 模块代理    |
+| 参数            | 默认值                                      | 用途            |
+| --------------- | ------------------------------------------- | --------------- |
+| `NODE_IMAGE`    | `docker.io/library/node:24-alpine`          | 构建 SPA        |
+| `GO_IMAGE`      | `docker.io/library/golang:1.27-alpine`      | 编译单二进制    |
+| `RUNTIME_IMAGE` | `gcr.io/distroless/static-debian12:nonroot` | 运行（非 root） |
+| `GOPROXY`       | `https://proxy.golang.org,direct`           | Go 模块代理     |
 
-`deploy/docker/Makefile` 会读取 `~/docker/ai-subscriptions/build.env`（存在则覆盖默认值）——机器无外网直连时，在这里配置镜像源与代理，配置留在机器上、不入 git。本机当前值为：
+`deploy/docker/Makefile` 会读取 `~/docker/ai-subscriptions/build.env`（存在则覆盖默认值）——机器无外网直连时，在这里配置镜像源与代理，配置留在机器上、不入 git。以下示例列出官方默认值，可在本机按需覆盖：
 
 ```bash
-NODE_IMAGE=harbor.supermod.cn/dockerhub/library/node:24-alpine
-GO_IMAGE=harbor.supermod.cn/dockerhub/library/golang:1.27-alpine
+NODE_IMAGE=docker.io/library/node:24-alpine
+GO_IMAGE=docker.io/library/golang:1.27-alpine
 RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot
-GOPROXY=https://goproxy.cn,direct
+GOPROXY=https://proxy.golang.org,direct
 ```
 
 也可临时覆盖：`make image NODE_IMAGE=<registry>/node:24-alpine`（注意：build.env 存在时优先于 shell 环境变量）。
