@@ -89,6 +89,9 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
   const isRecurring = createMemo(
     () => formData().subscriptionType === "recurring"
   );
+  const hasPersistedOneTimeTopUps = createMemo(
+    () => props.subscription?.subscriptionType === "one-time" && !isRecurring()
+  );
   const billingCycle = createMemo(() => formData().billingCycle ?? "monthly");
   const showCustomProvider = createMemo(() => formData().provider === "other");
   const selectedPlan = createMemo(() =>
@@ -387,7 +390,9 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
                   ? billingCycle() === "yearly"
                     ? "价格 (¥/年) *"
                     : "价格 (¥/月) *"
-                  : "充值金额 (¥) *"}
+                  : hasPersistedOneTimeTopUps()
+                    ? "累计充值 (¥)"
+                    : "充值金额 (¥) *"}
               </span>
               <input
                 id="price"
@@ -395,12 +400,16 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
                 step="0.01"
                 min="0"
                 value={formData().price}
+                readOnly={hasPersistedOneTimeTopUps()}
                 onInput={(event) =>
                   patch({ price: parseFloat(event.currentTarget.value) || 0 })
                 }
                 placeholder="0.00"
                 required
               />
+              <Show when={hasPersistedOneTimeTopUps()}>
+                <small>累计充值额由充值记录计算</small>
+              </Show>
             </label>
 
             <Show when={!isRecurring()}>

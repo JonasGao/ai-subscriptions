@@ -2,6 +2,7 @@ import { createMemo, type Component } from "solid-js";
 import type { Subscription } from "../subscriptions/types";
 import {
   calculateMonthlyTotal,
+  calculateOneTimeBalanceTotal,
   calculateOneTimeTotal,
   calculateYearlyTotal,
 } from "../subscriptions/format";
@@ -30,6 +31,9 @@ export const StatsCards: Component<StatsCardsProps> = (props) => {
   const monthlyTotal = createMemo(() => calculateMonthlyTotal(props.subscriptions));
   const yearlyTotal = createMemo(() => calculateYearlyTotal(props.subscriptions));
   const oneTimeTotal = createMemo(() => calculateOneTimeTotal(props.subscriptions));
+  const oneTimeBalanceTotal = createMemo(() =>
+    calculateOneTimeBalanceTotal(props.subscriptions)
+  );
 
   return (
     <section class="stats-cards" aria-label="订阅统计">
@@ -43,10 +47,13 @@ export const StatsCards: Component<StatsCardsProps> = (props) => {
         <p class="stats-value">¥{yearlyTotal().toFixed(2)}</p>
         <p class="stats-hint">周期性订阅年度费用</p>
       </article>
-      <article class="stats-card">
-        <h2>一次性充值</h2>
+      <article class="stats-card stats-card-one-time">
+        <h2>累计充值</h2>
         <p class="stats-value">¥{oneTimeTotal().toFixed(2)}</p>
-        <p class="stats-hint">活跃充值 ({oneTimeCount()}个)</p>
+        <p class="stats-balance-summary">
+          <span>当前可用余额</span>
+          <span class="stats-balance">¥{oneTimeBalanceTotal().toFixed(2)}</span>
+        </p>
       </article>
       <article class="stats-card">
         <h2>订阅总数</h2>

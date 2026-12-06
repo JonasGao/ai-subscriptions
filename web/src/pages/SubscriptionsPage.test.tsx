@@ -78,6 +78,69 @@ describe("订阅列表页", () => {
     expect(screen.getByText("¥20.00/月")).toBeTruthy();
   });
 
+  it("shows recharge history, cumulative top-ups, and current balance separately", async () => {
+    const prepaid = subscription({
+      id: "prepaid",
+      name: "Prepaid",
+      subscriptionType: "one-time",
+      billingCycle: undefined,
+      price: 300,
+      balance: 150,
+      topUps: [
+        { id: "new", amount: 100, occurredAt: "2025-03-01T00:00:00.000Z" },
+        { id: "middle", amount: 100, occurredAt: "2025-02-01T00:00:00.000Z" },
+        { id: "old", amount: 100, occurredAt: "2025-01-01T00:00:00.000Z" },
+      ],
+    });
+    stubFetch(baseStubs([prepaid]));
+
+    renderAt("/subscriptions");
+
+    expect(await screen.findByRole("heading", { name: "Prepaid" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "充值记录" })).toBeTruthy();
+    expect(screen.getAllByText("¥100.00")).toHaveLength(3);
+    const displayedDates = screen.getAllByText(/2025/);
+    expect(displayedDates).toHaveLength(3);
+    expect(
+      displayedDates.map((date) => date.getAttribute("datetime"))
+    ).toEqual([
+      "2025-01-01T00:00:00.000Z",
+      "2025-02-01T00:00:00.000Z",
+      "2025-03-01T00:00:00.000Z",
+    ]);
+    expect(screen.getAllByText("¥300.00")).toHaveLength(2);
+    expect(screen.getAllByText("¥150.00")).toHaveLength(2);
+    expect(screen.getByText(/当前可用余额/)).toBeTruthy();
+  });
+
+  it("keeps the derived cumulative amount read-only in the one-time edit form", async () => {
+    stubFetch(
+      baseStubs([
+        subscription({
+          id: "prepaid",
+          name: "Prepaid",
+          subscriptionType: "one-time",
+          price: 300,
+          topUps: [
+            {
+              id: "historical",
+              amount: 300,
+              occurredAt: "2025-01-01T00:00:00.000Z",
+            },
+          ],
+        }),
+      ])
+    );
+    renderAt("/subscriptions");
+
+    await screen.findByRole("heading", { name: "Prepaid" });
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+
+    const amount = screen.getByLabelText(/^累计充值 \(¥\)/) as HTMLInputElement;
+    expect(amount.readOnly).toBe(true);
+    expect(amount.value).toBe("300");
+  });
+
   it("creates a subscription and reuses an existing tag id", async () => {
     const created = subscription({
       id: "sub-new",
@@ -86,6 +149,13 @@ describe("订阅列表页", () => {
       planId: undefined,
       price: 50,
       tagIds: ["tag-1"],
+      topUps: [
+        {
+          id: "top-up-1",
+          amount: 50,
+          occurredAt: "2026-12-06T10:00:00.000Z",
+        },
+      ],
     });
     const fetchMock = stubFetch({
       ...baseStubs([]),
@@ -110,6 +180,8 @@ describe("订阅列表页", () => {
     fireEvent.submit(document.querySelector("form")!);
 
     expect(await screen.findByRole("heading", { name: "新订阅" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "充值记录" })).toBeTruthy();
+    expect(screen.getAllByText("¥50.00").length).toBeGreaterThanOrEqual(2);
 
     const call = fetchMock.mock.calls.find(
       ([url, init]) =>
@@ -294,7 +366,7 @@ describe("订阅列表页收尾（#40）", () => {
           id: "t",
           name: "一次性订阅",
           subscriptionType: "one-time",
-          price: 0,
+          price: 70,
           balance: 50,
         }),
       ])
@@ -311,9 +383,10 @@ describe("订阅列表页收尾（#40）", () => {
     ).toBe("page");
     expect(screen.getByText("月度总支出")).toBeTruthy();
     expect(screen.getByText("¥20.00")).toBeTruthy();
-    // One-time subscriptions carry price 0; the stat sums balance (#3195007).
-    expect(
-      screen.getByText("一次性充值").closest("article")?.textContent
-    ).toContain("¥50.00");
+    const oneTimeStats = screen
+      .getByRole("heading", { name: "累计充值" })
+      .closest("article");
+    expect(oneTimeStats?.textContent).toContain("¥70.00");
+    expect(oneTimeStats?.textContent).toContain("¥50.00");
   });
 });

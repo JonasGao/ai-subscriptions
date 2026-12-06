@@ -89,6 +89,18 @@ function priceLabel(subscription: Subscription): string {
     : `${amount}/月`;
 }
 
+function formatTopUpTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
 function cycleLabel(subscription: Subscription): string {
   if (subscription.subscriptionType === "one-time") return "一次性";
   return subscription.billingCycle === "yearly" ? "年付" : "月付";
@@ -113,6 +125,11 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     (props.subscription.tagIds ?? [])
       .map((tagId) => (props.tags ?? []).find((tag) => tag.id === tagId))
       .filter((tag): tag is Tag => Boolean(tag));
+
+  const topUps = () =>
+    [...(props.subscription.topUps ?? [])].sort((a, b) =>
+      a.occurredAt.localeCompare(b.occurredAt)
+    );
 
   const isRecurring = () => props.subscription.subscriptionType === "recurring";
   const canToggleStatus = () =>
@@ -210,7 +227,8 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     Boolean(query.balance()) ||
     Boolean(query.usage()) ||
     Boolean(query.error()) ||
-    Boolean(props.subscription.notes);
+    Boolean(props.subscription.notes) ||
+    (!isRecurring() && topUps().length > 0);
 
   return (
     <article
@@ -257,7 +275,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       </div>
 
       <div class="cell cell-amount" role="cell">
-        <span class="cell-label">{isRecurring() ? "价格" : "充值金额"}</span>
+        <span class="cell-label">{isRecurring() ? "价格" : "累计充值"}</span>
         <span class="cell-amount-value">{priceLabel(props.subscription)}</span>
         <Show when={!isRecurring()}>
           <span class="cell-balance">
@@ -360,6 +378,23 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
 
       <Show when={hasDetails()}>
         <div class="subscription-card-details" role="cell" aria-colspan="5">
+          <Show when={!isRecurring() && topUps().length > 0}>
+            <section class="top-up-history" aria-label="充值记录">
+              <h4>充值记录</h4>
+              <ul>
+                <For each={topUps()}>
+                  {(entry) => (
+                    <li>
+                      <span>¥{entry.amount.toFixed(2)}</span>
+                      <time dateTime={entry.occurredAt}>
+                        {formatTopUpTime(entry.occurredAt)}
+                      </time>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
+          </Show>
           <Show when={showsResetGrid()}>
             <ResetScheduleGrid
               schedules={props.subscription.resetSchedules ?? []}

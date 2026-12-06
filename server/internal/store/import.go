@@ -129,7 +129,7 @@ const legacyImportMarker = "legacy_json_imported_at"
 
 type legacyDocuments struct {
 	subscriptions    *model.SubscriptionData
-	tools           *model.ToolData
+	tools            *model.ToolData
 	proxy            *model.ProxySubscriptionData
 	notifications    *model.NotificationData
 	auth             *model.AuthData
@@ -260,6 +260,19 @@ func normalizeLegacySubscriptions(raw *legacySubscriptionFile, cipher *crypto.Ci
 		sub.TagIDs = filterKnownTagIDs(legacy.Subscription.TagIDs, knownTagIDs)
 		sub.SubscriptionType = defaultString(sub.SubscriptionType, "recurring")
 		sub.BillingCycle = defaultString(sub.BillingCycle, "monthly")
+		if sub.SubscriptionType == "one-time" {
+			if len(sub.TopUps) == 0 {
+				sub.TopUps = []model.TopUpEntry{{
+					ID:         newID(),
+					Amount:     sub.Price,
+					OccurredAt: sub.CreatedAt,
+				}}
+			} else {
+				sub.Price = topUpTotal(sub.TopUps)
+			}
+		} else {
+			sub.TopUps = nil
+		}
 
 		if legacy.APIKey != "" && sub.Credentials == "" {
 			plain := legacy.APIKey

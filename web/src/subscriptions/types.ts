@@ -20,6 +20,12 @@ export interface ResetSchedule {
   updatedAt: string;
 }
 
+export interface TopUpEntry {
+  id: string;
+  amount: number;
+  occurredAt: string;
+}
+
 export interface Subscription {
   id: string;
   name: string;
@@ -37,6 +43,7 @@ export interface Subscription {
   balance?: number;
   balanceCurrency?: string;
   lowBalanceThreshold?: number;
+  topUps?: TopUpEntry[];
   resetSchedules?: ResetSchedule[];
   planId?: string;
   tagIds?: string[];

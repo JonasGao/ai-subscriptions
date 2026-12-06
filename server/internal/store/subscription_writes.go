@@ -108,6 +108,13 @@ func (s *Store) CreateSubscription(input SubscriptionInput, tagNames []string) (
 		CreatedAt:           now,
 		UpdatedAt:           now,
 	}
+	if created.SubscriptionType == "one-time" {
+		created.TopUps = []model.TopUpEntry{{
+			ID:         newID(),
+			Amount:     input.Price,
+			OccurredAt: now,
+		}}
+	}
 
 	err = s.UpdateSubscriptionData(func(data *model.SubscriptionData) error {
 		created.TagIDs = resolveTagIDs(data, names, now)
