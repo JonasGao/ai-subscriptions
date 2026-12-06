@@ -138,11 +138,59 @@ const USAGE_LABELS: {
  * usage-row / progress-bar structure so a one-time balance reads like any other
  *额度 window: a label, a "current / total" reading, the remaining percentage and
  * a depleting bar. The current value is the live queried available额度, or the
- * filled balance when nothing was queried; the total is the top-up price. A
+ * filled balance when nothing was queried; the total starts at the current
+ * FIFO batch and includes all subsequent top-ups. A
  * current value above the total is clamped to 100% by getAmountPercent.
  * The whole row is hidden when the ratio cannot be computed — no total, or no
  * current amount — rather than showing a misleading 0%.
  */
+export function oneTimeProgress(
+  subscription: Subscription,
+  balance: BalanceResult | null,
+  fallbackCurrent: number | null
+): { current: number | null; total: number | null } {
+  if (subscription.topUps === undefined) {
+    const current = balance?.balanceInfos[0]
+      ? Number(balance.balanceInfos[0].available)
+      : fallbackCurrent;
+    return {
+      current: Number.isFinite(current) ? current : null,
+      total: subscription.price > 0 ? subscription.price : null,
+    };
+  }
+  const entries = (subscription.topUps ?? [])
+    .filter((entry) => Number.isFinite(entry.amount) && entry.amount > 0)
+    .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  if (entries.length === 0) return { current: null, total: null };
+
+  const first = balance?.balanceInfos[0];
+  const available = first ? Number(first.available) : fallbackCurrent;
+  if (available == null || !Number.isFinite(available)) {
+    return { current: null, total: null };
+  }
+
+  const granted = first?.granted == null ? 0 : Number(first.granted);
+  const current = Math.max(0, available - (Number.isFinite(granted) ? granted : 0));
+  if (current === 0) {
+    return { current, total: entries[entries.length - 1].amount };
+  }
+
+  let consumed = entries.reduce((sum, entry) => sum + entry.amount, 0) - current;
+  let batchIndex = entries.length - 1;
+  for (let index = 0; index < entries.length; index += 1) {
+    if (consumed < entries[index].amount) {
+      batchIndex = index;
+      break;
+    }
+    consumed -= entries[index].amount;
+  }
+
+  const total = entries
+    .slice(batchIndex)
+    .reduce((sum, entry) => sum + entry.amount, 0);
+  return { current, total };
+}
+
 export const QuotaProgress: Component<{
   current: number | null;
   total: number;
