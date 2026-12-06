@@ -466,8 +466,8 @@ const ProxySubscriptionCard: Component<{
   subscription: ProxySubscription;
   index: number;
   tags: ProxySubscriptionTag[];
-  notesExpanded: boolean;
-  onToggleNotes: () => void;
+  detailsExpanded: boolean;
+  onToggleDetails: () => void;
   onRate: (rating: number | null) => Promise<boolean>;
   onEdit: () => void;
   onDelete: () => void;
@@ -477,7 +477,7 @@ const ProxySubscriptionCard: Component<{
     (props.subscription.tagIds ?? [])
       .map((id) => props.tags.find((tag) => tag.id === id))
       .filter((tag): tag is ProxySubscriptionTag => !!tag);
-  const notesId = `proxy-notes-${props.subscription.id}`;
+  const detailsId = `proxy-details-${props.subscription.id}`;
   const [savingRating, setSavingRating] = createSignal(false);
   const rate = async (value: number | null) => {
     if (savingRating()) return;
@@ -595,15 +595,15 @@ const ProxySubscriptionCard: Component<{
         >
           删除
         </button>
-        <Show when={props.subscription.notes}>
+        <Show when={props.subscription.website || props.subscription.notes}>
           <button
             type="button"
             class="ghost"
-            aria-expanded={props.notesExpanded}
-            aria-controls={notesId}
-            onClick={props.onToggleNotes}
+            aria-expanded={props.detailsExpanded}
+            aria-controls={detailsId}
+            onClick={props.onToggleDetails}
           >
-            {props.notesExpanded ? "收起备注" : "显示备注"}
+            {props.detailsExpanded ? "收起详情" : "展开详情"}
           </button>
         </Show>
       </div>
@@ -612,7 +612,8 @@ const ProxySubscriptionCard: Component<{
         <div
           class="proxy-row-details"
           role="cell"
-          hidden={!props.subscription.website && !props.notesExpanded}
+          id={detailsId}
+          hidden={!props.detailsExpanded}
         >
           <Show when={props.subscription.website}>
             {(site) => (
@@ -631,11 +632,7 @@ const ProxySubscriptionCard: Component<{
           </Show>
           <Show when={props.subscription.notes}>
             {(value) => (
-              <span
-                class="proxy-detail-line"
-                id={notesId}
-                hidden={!props.notesExpanded}
-              >
+              <span class="proxy-detail-line">
                 <span class="proxy-detail-key">备注</span>
                 <span class="proxy-notes">{value()}</span>
               </span>
@@ -674,7 +671,7 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
   const [sortKey, setSortKey] = createSignal<SortKey>("date");
   const [formOpen, setFormOpen] = createSignal(false);
   const [editing, setEditing] = createSignal<ProxySubscription | null>(null);
-  const [expandedNotes, setExpandedNotes] = createSignal(new Set<string>());
+  const [expandedDetails, setExpandedDetails] = createSignal(new Set<string>());
 
   const visibleSubscriptions = createMemo(() =>
     props.subscriptions.filter(
@@ -690,23 +687,23 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
       .sort((a, b) => compareSubscriptions(a, b, sortKey()))
       .map((item) => item.id)
   );
-  const visibleNotes = createMemo(() =>
-    visibleSubscriptions().filter((item) => item.notes)
+  const visibleDetails = createMemo(() =>
+    visibleSubscriptions().filter((item) => item.website || item.notes)
   );
-  const allNotesExpanded = () =>
-    visibleNotes().length > 0 &&
-    visibleNotes().every((item) => expandedNotes().has(item.id));
-  const toggleNotes = (id: string) => {
-    const next = new Set(expandedNotes());
+  const allDetailsExpanded = () =>
+    visibleDetails().length > 0 &&
+    visibleDetails().every((item) => expandedDetails().has(item.id));
+  const toggleDetails = (id: string) => {
+    const next = new Set(expandedDetails());
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    setExpandedNotes(next);
+    setExpandedDetails(next);
   };
-  const toggleAllNotes = () =>
-    setExpandedNotes(
-      allNotesExpanded()
+  const toggleAllDetails = () =>
+    setExpandedDetails(
+      allDetailsExpanded()
         ? new Set<string>()
-        : new Set(visibleNotes().map((item) => item.id))
+        : new Set(visibleDetails().map((item) => item.id))
     );
 
   const sortHeader = (key: "status" | "rating", label: string) => {
@@ -822,7 +819,7 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
             id="proxy-status-filter"
             value={props.selectedStatus}
             onChange={(event) => {
-              setExpandedNotes(new Set<string>());
+              setExpandedDetails(new Set<string>());
               props.onSelectedStatusChange(event.currentTarget.value);
             }}
           >
@@ -851,13 +848,13 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
             <option value="rating-reverse">评分（低到高）</option>
           </select>
         </label>
-        <Show when={visibleNotes().length > 0}>
+        <Show when={visibleDetails().length > 0}>
           <button
             type="button"
-            class="ghost proxy-toggle-all-notes"
-            onClick={toggleAllNotes}
+            class="ghost proxy-toggle-all-details"
+            onClick={toggleAllDetails}
           >
-            {allNotesExpanded() ? "收起全部备注" : "展开全部备注"}
+            {allDetailsExpanded() ? "收起全部详情" : "展开全部详情"}
           </button>
         </Show>
       </section>
@@ -901,8 +898,8 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
                       subscription={subscription()}
                       index={index() + 1}
                       tags={props.tags}
-                      notesExpanded={expandedNotes().has(id)}
-                      onToggleNotes={() => toggleNotes(id)}
+                      detailsExpanded={expandedDetails().has(id)}
+                      onToggleDetails={() => toggleDetails(id)}
                       onRate={(rating) => props.onRate(id, rating)}
                       onEdit={() => {
                         setEditing(subscription());
