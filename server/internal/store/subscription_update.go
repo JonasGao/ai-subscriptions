@@ -169,6 +169,19 @@ func (s *Store) UpdateSubscription(id string, updates SubscriptionUpdates, tagNa
 		if updates.ResetSchedules != nil && updates.Status == nil {
 			merged.Status = deriveStatus(merged)
 		}
+		if merged.SubscriptionType == "one-time" {
+			if existing.SubscriptionType != "one-time" {
+				merged.TopUps = []model.TopUpEntry{{
+					ID:         newID(),
+					Amount:     merged.Price,
+					OccurredAt: now,
+				}}
+			} else {
+				merged.Price = topUpTotal(merged.TopUps)
+			}
+		} else {
+			merged.TopUps = nil
+		}
 
 		if tagNames != nil {
 			merged.TagIDs = resolveTagIDs(data, names, now)

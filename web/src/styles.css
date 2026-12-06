@@ -1821,6 +1821,19 @@ body {
   color: var(--muted);
   font-size: 0.75rem;
 }
+.stats-balance {
+  font-family: var(--tt-mono);
+  font-variant-numeric: tabular-nums;
+}
+.stats-balance-summary {
+  display: flex;
+  flex-basis: 100%;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.68rem;
+}
 
 .filter-bar {
   display: flex;
@@ -3033,6 +3046,9 @@ button {
 .stats-card:last-child {
   border-right: 0;
 }
+.stats-card-one-time {
+  flex-wrap: wrap;
+}
 .stats-card h2 {
   font-size: 0.72rem;
   font-weight: 600;
@@ -3235,6 +3251,39 @@ button {
   padding: 4px 10px 10px;
   border-left: 1px solid color-mix(in srgb, var(--tt-rule) 55%, transparent);
   border-top: 1px solid color-mix(in srgb, var(--tt-rule) 45%, transparent);
+}
+
+.top-up-history h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.top-up-history ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.top-up-history li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 3px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--tt-rule) 45%, transparent);
+  font-size: 0.75rem;
+}
+.top-up-history li > span {
+  font-family: var(--tt-mono);
+  font-variant-numeric: tabular-nums;
+}
+.top-up-history time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Inside the band, reset schedules and notes read as ruled rows, not boxed

@@ -61,8 +61,17 @@ export function calculateYearlyTotal(subscriptions: Subscription[]): number {
     );
 }
 
-/** calculateOneTimeTotal sums the balance of every one-time top-up. */
+/** calculateOneTimeTotal sums historical top-ups for one-time subscriptions. */
 export function calculateOneTimeTotal(subscriptions: Subscription[]): number {
+  return subscriptions
+    .filter((subscription) => subscription.subscriptionType === "one-time")
+    .reduce((total, subscription) => total + subscription.price, 0);
+}
+
+/** calculateOneTimeBalanceTotal sums known current balances separately. */
+export function calculateOneTimeBalanceTotal(
+  subscriptions: Subscription[]
+): number {
   return subscriptions
     .filter((subscription) => subscription.subscriptionType === "one-time")
     .reduce((total, subscription) => total + (subscription.balance ?? 0), 0);

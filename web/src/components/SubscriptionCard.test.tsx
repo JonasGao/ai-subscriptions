@@ -127,9 +127,9 @@ describe("SubscriptionCard baseline rendering", () => {
     expect(result.getByRole("button", { name: "编辑" })).toBeTruthy();
   });
 
-  it("labels one-time subscriptions as a top-up amount", () => {
+  it("labels the one-time cumulative top-up amount", () => {
     const { result } = renderCard(makeSubscription({ price: 39.5 }));
-    expect(result.getByText("充值金额")).toBeTruthy();
+    expect(result.getByText("累计充值")).toBeTruthy();
     expect(result.getByText("¥39.50")).toBeTruthy();
   });
 

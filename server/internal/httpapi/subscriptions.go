@@ -61,6 +61,7 @@ type subscriptionPayload struct {
 	Balance             *float64              `json:"balance,omitempty"`
 	BalanceCurrency     string                `json:"balanceCurrency,omitempty"`
 	LowBalanceThreshold *float64              `json:"lowBalanceThreshold,omitempty"`
+	TopUps              []model.TopUpEntry    `json:"topUps,omitempty"`
 	ResetSchedules      []model.ResetSchedule `json:"resetSchedules,omitempty"`
 	PlanID              string                `json:"planId,omitempty"`
 	TagIDs              []string              `json:"tagIds"`
@@ -73,6 +74,10 @@ func newSubscriptionPayload(sub model.Subscription) subscriptionPayload {
 	tagIDs := sub.TagIDs
 	if tagIDs == nil {
 		tagIDs = []string{}
+	}
+	topUps := sub.TopUps
+	if sub.SubscriptionType == "one-time" && topUps == nil {
+		topUps = []model.TopUpEntry{}
 	}
 	return subscriptionPayload{
 		ID:                  sub.ID,
@@ -90,6 +95,7 @@ func newSubscriptionPayload(sub model.Subscription) subscriptionPayload {
 		Balance:             sub.Balance,
 		BalanceCurrency:     sub.BalanceCurrency,
 		LowBalanceThreshold: sub.LowBalanceThreshold,
+		TopUps:              topUps,
 		ResetSchedules:      sub.ResetSchedules,
 		PlanID:              sub.PlanID,
 		TagIDs:              tagIDs,
