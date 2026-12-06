@@ -33,15 +33,28 @@ const statusLabels: Record<ProxySubscriptionStatus, string> = {
 };
 const statuses = Object.keys(statusLabels) as ProxySubscriptionStatus[];
 
-type SortKey =
-  | "date"
-  | "expiration"
-  | "price"
-  | "name"
-  | "status"
-  | "status-reverse"
-  | "rating"
-  | "rating-reverse";
+const SORT_STORAGE_KEY = "proxySelectedSort";
+const sortKeys = [
+  "date",
+  "expiration",
+  "price",
+  "name",
+  "status",
+  "status-reverse",
+  "rating",
+  "rating-reverse",
+] as const;
+
+type SortKey = (typeof sortKeys)[number];
+
+function savedSortKey(): SortKey {
+  try {
+    const saved = window.localStorage.getItem(SORT_STORAGE_KEY);
+    return sortKeys.find((key) => key === saved) ?? "date";
+  } catch {
+    return "date";
+  }
+}
 
 const statusOrder: Record<ProxySubscriptionStatus, number> = {
   "in-use": 0,
@@ -668,7 +681,15 @@ export interface ProxySubscriptionTabProps {
 export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
   props
 ) => {
-  const [sortKey, setSortKey] = createSignal<SortKey>("date");
+  const [sortKey, setSortKey] = createSignal<SortKey>(savedSortKey());
+  const selectSort = (key: SortKey) => {
+    setSortKey(key);
+    try {
+      window.localStorage.setItem(SORT_STORAGE_KEY, key);
+    } catch {
+      // Sorting remains available when the browser blocks storage.
+    }
+  };
   const [formOpen, setFormOpen] = createSignal(false);
   const [editing, setEditing] = createSignal<ProxySubscription | null>(null);
   const [expandedDetails, setExpandedDetails] = createSignal(new Set<string>());
@@ -723,7 +744,7 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
         <button
           type="button"
           aria-label={`按${label}排序`}
-          onClick={() => setSortKey(sortKey() === key ? reverse : key)}
+          onClick={() => selectSort(sortKey() === key ? reverse : key)}
         >
           {label}
           <Show when={direction()}>
@@ -835,7 +856,7 @@ export const ProxySubscriptionTab: Component<ProxySubscriptionTabProps> = (
             id="proxy-sort"
             value={sortKey()}
             onChange={(event) =>
-              setSortKey(event.currentTarget.value as SortKey)
+              selectSort(event.currentTarget.value as SortKey)
             }
           >
             <option value="date">录入时间（新到旧）</option>
