@@ -80,6 +80,9 @@ func New(opts Options) http.Handler {
 		if opts.Data != nil {
 			api.Get("/subscriptions", handleListSubscriptions(opts))
 			api.Post("/subscriptions", handleCreateSubscription(opts))
+			api.Post("/subscriptions/{id}/top-ups", handleCreateTopUp(opts))
+			api.Put("/subscriptions/{id}/top-ups/{topUpID}", handleUpdateTopUp(opts))
+			api.Delete("/subscriptions/{id}/top-ups/{topUpID}", handleDeleteTopUp(opts))
 			api.Get("/subscriptions/{id}", handleGetSubscription(opts))
 			api.Put("/subscriptions/{id}", handleUpdateSubscription(opts))
 			api.Delete("/subscriptions/{id}", handleDeleteSubscription(opts))

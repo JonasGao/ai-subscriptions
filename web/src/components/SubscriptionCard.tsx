@@ -39,6 +39,7 @@ interface SubscriptionCardProps {
   onStatusChange: (id: string, status: "active" | "paused") => void;
   onBalanceUpdate?: (id: string, balance: number, currency: string) => void;
   onSubscriptionUpdate?: (subscription: Subscription) => void;
+  onTopUpChange?: (operation: "create" | "update" | "delete", topUpId: string | undefined, amount?: number, occurredAt?: string) => Promise<Subscription>;
   /** Manual schedule exhaustion switch (ADR-0007); omitted disables the grid. */
   onScheduleToggle?: (
     subscriptionId: string,
@@ -118,6 +119,12 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
   const [deleteOpen, setDeleteOpen] = createSignal(false);
   const [deleteStep, setDeleteStep] = createSignal<1 | 2>(1);
   const [modelsOpen, setModelsOpen] = createSignal(false);
+  const [topUpOpen, setTopUpOpen] = createSignal(false);
+  const [editingTopUp, setEditingTopUp] = createSignal<string | undefined>();
+  const [topUpAmount, setTopUpAmount] = createSignal("");
+  const [topUpDate, setTopUpDate] = createSignal("");
+  const [topUpError, setTopUpError] = createSignal<string | null>(null);
+  const [topUpSuccess, setTopUpSuccess] = createSignal<string | null>(null);
   const sortable = useSortableRow(props.subscription.id);
   const now = createNow();
 
@@ -214,6 +221,46 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       props.subscription.id,
       props.subscription.status === "active" ? "paused" : "active"
     );
+  };
+
+  const openTopUp = (entry?: { id: string; amount: number; occurredAt: string }) => {
+    setEditingTopUp(entry?.id);
+    setTopUpAmount(entry ? String(entry.amount) : "");
+    setTopUpDate(entry?.occurredAt ?? new Date().toISOString());
+    setTopUpError(null);
+    setTopUpSuccess(null);
+    setTopUpOpen(true);
+  };
+
+  const saveTopUp = async (event: SubmitEvent) => {
+    event.preventDefault();
+    setTopUpSuccess(null);
+    setTopUpError(null);
+    const amount = Number(topUpAmount());
+    if (!Number.isFinite(amount) || amount < 0 || !topUpDate()) {
+      setTopUpError("请输入有效的充值金额和时间");
+      return;
+    }
+    try {
+      const updated = await props.onTopUpChange?.(editingTopUp() ? "update" : "create", editingTopUp(), amount, topUpDate());
+      if (updated) props.onSubscriptionUpdate?.(updated);
+      setTopUpOpen(false);
+      setTopUpSuccess("充值记录已保存");
+    } catch (error) {
+      setTopUpError(error instanceof Error ? error.message : "保存充值记录失败");
+    }
+  };
+
+  const removeTopUp = async (id: string) => {
+    setTopUpSuccess(null);
+    setTopUpError(null);
+    try {
+      const updated = await props.onTopUpChange?.("delete", id);
+      if (updated) props.onSubscriptionUpdate?.(updated);
+      setTopUpSuccess("充值记录已删除");
+    } catch (error) {
+      setTopUpError(error instanceof Error ? error.message : "删除充值记录失败");
+    }
   };
 
   const showsResetGrid = () =>
@@ -374,6 +421,9 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
         >
           删除
         </button>
+        <Show when={!isRecurring() && props.onTopUpChange}>
+          <button type="button" onClick={() => openTopUp()} title="追加充值">追加充值</button>
+        </Show>
       </div>
 
       <Show when={hasDetails()}>
@@ -389,10 +439,14 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
                       <time dateTime={entry.occurredAt}>
                         {formatTopUpTime(entry.occurredAt)}
                       </time>
+                      <button type="button" onClick={() => openTopUp(entry)}>编辑</button>
+                      <button type="button" class="danger" onClick={() => removeTopUp(entry.id)}>删除</button>
                     </li>
                   )}
                 </For>
               </ul>
+              <Show when={topUpSuccess()}><p role="status">{topUpSuccess()}</p></Show>
+              <Show when={topUpError()}><p role="alert">{topUpError()}</p></Show>
             </section>
           </Show>
           <Show when={showsResetGrid()}>
@@ -430,6 +484,20 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
               <p>{props.subscription.notes}</p>
             </div>
           </Show>
+        </div>
+      </Show>
+
+      <Show when={topUpOpen()}>
+        <div class="dialog-backdrop">
+          <div class="dialog" role="dialog" aria-modal="true">
+            <h2>{editingTopUp() ? "编辑充值记录" : "追加充值"}</h2>
+            <form onSubmit={saveTopUp}>
+              <label>充值金额<input aria-label="充值金额" type="number" min="0" step="0.01" value={topUpAmount()} onInput={(e) => setTopUpAmount(e.currentTarget.value)} /></label>
+              <label>发生时间<input aria-label="发生时间" type="datetime-local" value={topUpDate().slice(0, 16)} onInput={(e) => setTopUpDate(new Date(e.currentTarget.value).toISOString())} /></label>
+              <Show when={topUpError()}><p role="alert">{topUpError()}</p></Show>
+              <div class="form-actions"><button type="button" class="ghost" onClick={() => setTopUpOpen(false)}>取消</button><button type="submit">保存</button></div>
+            </form>
+          </div>
         </div>
       </Show>
 

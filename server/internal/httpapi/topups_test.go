@@ -63,6 +63,104 @@ func TestCreateOneTimeSubscriptionPersistsInitialTopUp(t *testing.T) {
 	}
 }
 
+func TestOneTimeTopUpCRUDUpdatesCumulativeAmountAndKnownBalance(t *testing.T) {
+	srv, session, _ := newSubscriptionRouter(t)
+	created := request(t, srv, http.MethodPost, "/api/subscriptions",
+		`{"name":"Prepaid","category":"官方订阅","provider":"other","subscriptionType":"one-time","price":100,"balance":40}`, session)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create status = %d (body=%q)", created.Code, created.Body.String())
+	}
+	sub := decodeSubscription(t, created.Body.Bytes())
+	id := sub["id"].(string)
+	initial := sub["topUps"].([]any)[0].(map[string]any)
+
+	added := request(t, srv, http.MethodPost, "/api/subscriptions/"+id+"/top-ups",
+		`{"amount":25,"occurredAt":"2026-02-03T04:05:00.000Z"}`, session)
+	if added.Code != http.StatusCreated {
+		t.Fatalf("append status = %d (body=%q)", added.Code, added.Body.String())
+	}
+	updated := decodeSubscription(t, added.Body.Bytes())
+	initialID := initial["id"].(string)
+	entriesAfterAppend := updated["topUps"].([]any)
+	entryID := ""
+	for _, raw := range entriesAfterAppend {
+		candidate := raw.(map[string]any)
+		if candidate["id"] != initialID {
+			entryID = candidate["id"].(string)
+		}
+	}
+	if updated["price"] != float64(125) || updated["balance"] != float64(65) {
+		t.Fatalf("after append = %#v, want price 125 and balance 65", updated)
+	}
+
+	edited := request(t, srv, http.MethodPut, "/api/subscriptions/"+id+"/top-ups/"+entryID,
+		`{"amount":50,"occurredAt":"2025-12-03T04:05:00.000Z"}`, session)
+	if edited.Code != http.StatusOK {
+		t.Fatalf("edit status = %d (body=%q)", edited.Code, edited.Body.String())
+	}
+	updated = decodeSubscription(t, edited.Body.Bytes())
+	entries := updated["topUps"].([]any)
+	if updated["price"] != float64(150) || updated["balance"] != float64(65) {
+		t.Fatalf("after edit = %#v, want price 150 and unchanged balance 65", updated)
+	}
+	if entries[0].(map[string]any)["id"] != entryID || entries[1].(map[string]any)["id"] != initialID {
+		t.Fatalf("edited entries are not ordered by occurredAt: %#v", entries)
+	}
+
+	deleted := request(t, srv, http.MethodDelete, "/api/subscriptions/"+id+"/top-ups/"+initialID, "", session)
+	if deleted.Code != http.StatusOK {
+		t.Fatalf("delete status = %d (body=%q)", deleted.Code, deleted.Body.String())
+	}
+	updated = decodeSubscription(t, deleted.Body.Bytes())
+	if updated["price"] != float64(50) || updated["balance"] != float64(65) || len(updated["topUps"].([]any)) != 1 || updated["topUps"].([]any)[0].(map[string]any)["id"] != entryID {
+		t.Fatalf("after delete = %#v, want one edited entry and unchanged balance 65", updated)
+	}
+
+	unknown := request(t, srv, http.MethodPost, "/api/subscriptions",
+		`{"name":"Unknown balance","category":"官方订阅","provider":"other","subscriptionType":"one-time","price":10}`, session)
+	unknownID := decodeSubscription(t, unknown.Body.Bytes())["id"].(string)
+	added = request(t, srv, http.MethodPost, "/api/subscriptions/"+unknownID+"/top-ups",
+		`{"amount":7,"occurredAt":"2026-02-03T04:05:00.000Z"}`, session)
+	updated = decodeSubscription(t, added.Body.Bytes())
+	if updated["price"] != float64(17) || updated["balance"] != float64(7) {
+		t.Fatalf("unknown balance append = %#v, want price 17 and initial balance 7", updated)
+	}
+}
+
+func TestTopUpFailuresLeaveSubscriptionUnchangedAndRecurringHasNoTopUps(t *testing.T) {
+	srv, session, _ := newSubscriptionRouter(t)
+	created := request(t, srv, http.MethodPost, "/api/subscriptions",
+		`{"name":"Prepaid","category":"官方订阅","provider":"other","subscriptionType":"one-time","price":100,"balance":40}`, session)
+	sub := decodeSubscription(t, created.Body.Bytes())
+	id := sub["id"].(string)
+	entryID := sub["topUps"].([]any)[0].(map[string]any)["id"].(string)
+
+	bad := request(t, srv, http.MethodPost, "/api/subscriptions/"+id+"/top-ups",
+		`{"amount":-2,"occurredAt":"2026-02-03T04:05:00.000Z"}`, session)
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid append status = %d, want 400", bad.Code)
+	}
+	bad = request(t, srv, http.MethodPut, "/api/subscriptions/"+id+"/top-ups/"+entryID,
+		`{"amount":-1,"occurredAt":"2026-02-03T04:05:00.000Z"}`, session)
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("invalid edit status = %d, want 400", bad.Code)
+	}
+	read := request(t, srv, http.MethodGet, "/api/subscriptions/"+id, "", session)
+	unchanged := decodeSubscription(t, read.Body.Bytes())
+	if unchanged["price"] != float64(100) || unchanged["balance"] != float64(40) || len(unchanged["topUps"].([]any)) != 1 {
+		t.Fatalf("after failed writes = %#v, want original record and totals", unchanged)
+	}
+
+	recurring := request(t, srv, http.MethodPost, "/api/subscriptions",
+		`{"name":"Monthly","category":"官方订阅","provider":"other","subscriptionType":"recurring","billingCycle":"monthly","startDate":"2026-01-01","renewalDate":"2026-02-01","price":25}`, session)
+	recurringID := decodeSubscription(t, recurring.Body.Bytes())["id"].(string)
+	bad = request(t, srv, http.MethodPost, "/api/subscriptions/"+recurringID+"/top-ups",
+		`{"amount":5,"occurredAt":"2026-02-03T04:05:00.000Z"}`, session)
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("recurring top-up status = %d, want 400", bad.Code)
+	}
+}
+
 func TestSQLiteMigrationBackfillsLegacyOneTimeTopUp(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "legacy.db")
 	db, err := store.Open(dbPath, store.WithoutLegacyImport())
