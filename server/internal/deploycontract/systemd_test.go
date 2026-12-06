@@ -7,14 +7,24 @@ import (
 
 func TestRootMakefileKeepsCommandFamily(t *testing.T) {
 	src := readRepoFile(t, "Makefile")
-
+	const prefix = "DOCKER_TARGETS := "
+	targets := map[string]bool{}
+	for _, line := range strings.Split(src, "\n") {
+		if values, ok := strings.CutPrefix(line, prefix); ok {
+			for _, target := range strings.Fields(values) {
+				targets[target] = true
+			}
+		}
+	}
 	for _, target := range []string{"deploy", "image", "smoke", "up", "down", "restart", "status", "logs", "uninstall"} {
-		if !strings.Contains(src, target+":") {
+		if !targets[target] {
 			t.Errorf("root Makefile lost the %q target", target)
 		}
 	}
-	if !strings.Contains(src, "$(MAKE) -C deploy/docker") {
-		t.Error("root Makefile must keep proxying deploy/image/... to deploy/docker")
+	for _, want := range []string{"DOCKER_DIR := deploy/docker", "$(DOCKER_TARGETS):", "$(MAKE) -C $(DOCKER_DIR) $@"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("root Makefile missing Docker forwarding rule component %q", want)
+		}
 	}
 }
 
