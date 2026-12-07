@@ -3310,18 +3310,58 @@ button {
   color: var(--tt-signal);
 }
 .cell-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: flex-start;
+  display: grid;
+  align-content: start;
   gap: 4px;
+}
+.subscription-action-line {
+  display: flex;
+  align-items: start;
+  gap: 4px;
+}
+.subscription-action-line:empty {
+  display: none;
 }
 .cell-actions button {
   padding: 4px 8px;
   font-size: 0.72rem;
-}
-
-.cell-actions .subscription-toggle-details {
   white-space: nowrap;
+}
+.subscription-card:has(.subscription-actions-panel:not([hidden])),
+.subscription-card
+  > .cell-actions:has(.subscription-actions-panel:not([hidden])) {
+  z-index: 2;
+}
+.subscription-actions-menu {
+  position: relative;
+}
+.subscription-actions-panel:not([hidden]) {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline-end: 0;
+  display: grid;
+  min-inline-size: 6.5rem;
+  padding: 4px;
+  border: 1px solid var(--tt-rule);
+  background: var(--tt-sheet);
+}
+.subscription-actions-panel.opens-up {
+  inset-block: auto calc(100% + 4px);
+}
+.subscription-actions-panel button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: start;
+  min-block-size: 2rem;
+}
+.subscription-actions-panel button:hover,
+.subscription-actions-panel button:focus-visible {
+  background: color-mix(in srgb, var(--tt-sheet) 85%, var(--tt-rule));
+}
+.subscription-actions-panel button.danger {
+  color: var(--tt-signal);
 }
 
 /* Follow the proxy ledger's recessed detail band. */
@@ -3577,7 +3617,7 @@ button {
 @media (max-width: 947px) {
   .subscriptions-page {
     --tt-cols: 40px minmax(110px, 1.5fr) minmax(88px, 0.8fr) minmax(52px, 0.5fr)
-      minmax(54px, 0.5fr) minmax(190px, 1.5fr) minmax(104px, 1fr);
+      minmax(54px, 0.5fr) minmax(190px, 1.5fr) minmax(110px, 1fr);
   }
   .timetable-hcell {
     padding: 6px;
@@ -3739,7 +3779,10 @@ button {
   .cell-actions {
     grid-area: 4 / 1 / 5 / -1;
   }
-  .cell-actions .subscription-toggle-details,
+  .subscription-actions-panel:not([hidden]) {
+    inset-inline: 0 auto;
+  }
+  .cell-actions button,
   .reset-schedule-grid-row button {
     min-height: 44px;
   }

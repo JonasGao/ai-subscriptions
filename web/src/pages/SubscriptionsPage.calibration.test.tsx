@@ -121,6 +121,7 @@ describe("查询驱动的重置计划校准", () => {
     expect(await screen.findByText("每月15日")).toBeTruthy();
 
     // The calibrated values are already in the edit form (no manual refresh).
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
     fireEvent.click(screen.getByRole("button", { name: "编辑" }));
     expect(await screen.findByText("每15日")).toBeTruthy();
     expect(screen.getByText("12:00")).toBeTruthy();

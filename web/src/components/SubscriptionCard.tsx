@@ -142,7 +142,43 @@ function cycleLabel(subscription: Subscription): string {
  * and other details can be opened on demand.
  */
 export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
-  let topUpTrigger: HTMLButtonElement | undefined;
+  let actionsMenu: HTMLDivElement | undefined;
+  let actionsPanel: HTMLDivElement | undefined;
+  let actionsTrigger: HTMLButtonElement | undefined;
+  const actionsMenuId = `subscription-actions-${createUniqueId()}`;
+  const [actionsOpen, setActionsOpen] = createSignal(false);
+
+  const runMenuAction = (action: () => void) => {
+    actionsTrigger?.focus();
+    setActionsOpen(false);
+    action();
+  };
+
+  createEffect(() => {
+    if (!actionsOpen()) return;
+    if (actionsPanel && actionsTrigger) {
+      const triggerBounds = actionsTrigger.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - triggerBounds.bottom;
+      const needsSpace = actionsPanel.offsetHeight + 4 > spaceBelow;
+      actionsPanel.classList.toggle(
+        "opens-up",
+        needsSpace && triggerBounds.top > spaceBelow
+      );
+    }
+    const dismissOutside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !actionsMenu?.contains(event.target)
+      ) {
+        setActionsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    onCleanup(() =>
+      document.removeEventListener("pointerdown", dismissOutside)
+    );
+  });
+
   const detailsId = `subscription-details-${createUniqueId()}`;
   const [localDetailsExpanded, setLocalDetailsExpanded] = createSignal(false);
   const detailsExpanded = () => props.detailsExpanded ?? localDetailsExpanded();
@@ -317,7 +353,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       if (updated) props.onSubscriptionUpdate?.(updated);
       setTopUpSuccess("充值记录已删除");
       if (!button.isConnected && document.activeElement === document.body) {
-        topUpTrigger?.focus();
+        actionsTrigger?.focus();
       }
     } catch (error) {
       setTopUpError(
@@ -490,67 +526,108 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       </div>
 
       <div class="cell cell-actions" role="cell">
-        <Show when={queryKind() !== null}>
-          <button
-            type="button"
-            class="quota-query"
-            onClick={query.handleQueryClick}
-            disabled={query.loading()}
-            title={
-              query.inCooldown() && !query.loading()
-                ? "60 秒内已查询过，再次点击需确认"
-                : "查询额度"
-            }
+        <div class="subscription-action-line">
+          <Show when={queryKind() !== null}>
+            <button
+              type="button"
+              class="quota-query"
+              onClick={query.handleQueryClick}
+              disabled={query.loading()}
+              title={
+                query.inCooldown() && !query.loading()
+                  ? "60 秒内已查询过，再次点击需确认"
+                  : "查询额度"
+              }
+            >
+              额度
+            </button>
+          </Show>
+          <Show when={canQueryModels()}>
+            <button
+              type="button"
+              class="model-query"
+              onClick={handleModelsClick}
+              title="模型列表"
+            >
+              模型
+            </button>
+          </Show>
+        </div>
+        <div class="subscription-action-line">
+          <Show when={hasDetails()}>
+            <button
+              type="button"
+              class="ghost subscription-toggle-details"
+              aria-expanded={detailsExpanded()}
+              aria-controls={detailsId}
+              onClick={toggleDetails}
+            >
+              {detailsExpanded() ? "收起详情" : "展开详情"}
+            </button>
+          </Show>
+          <div
+            class="subscription-actions-menu"
+            ref={actionsMenu}
+            on:focusout={(event) => {
+              if (
+                !(event.relatedTarget instanceof Node) ||
+                !event.currentTarget.contains(event.relatedTarget)
+              ) {
+                setActionsOpen(false);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && actionsOpen()) {
+                event.preventDefault();
+                actionsTrigger?.focus();
+                setActionsOpen(false);
+              }
+            }}
           >
-            额度
-          </button>
-        </Show>
-        <Show when={canQueryModels()}>
-          <button
-            type="button"
-            class="model-query"
-            onClick={handleModelsClick}
-            title="模型列表"
-          >
-            模型
-          </button>
-        </Show>
-        <button
-          type="button"
-          onClick={() => props.onEdit(props.subscription)}
-          title="编辑"
-        >
-          编辑
-        </button>
-        <button
-          type="button"
-          class="danger"
-          onClick={() => setDeleteOpen(true)}
-          title="删除"
-        >
-          删除
-        </button>
-        <Show when={!isRecurring() && props.onTopUpChange}>
-          <button
-            ref={topUpTrigger}
-            type="button"
-            onClick={() => openTopUp()}
-            title="追加充值"
-          >
-            追加充值
-          </button>
-        </Show>
-        <Show when={hasDetails()}>
-          <button
-            type="button"
-            class="ghost subscription-toggle-details"
-            aria-expanded={detailsExpanded()}
-            aria-controls={detailsId}
-            onClick={toggleDetails}
-          >
-            {detailsExpanded() ? "收起详情" : "展开详情"}
-          </button>
-        </Show>
+            <button
+              ref={actionsTrigger}
+              type="button"
+              aria-expanded={actionsOpen()}
+              aria-controls={actionsMenuId}
+              onClick={() => {
+                actionsTrigger?.focus();
+                setActionsOpen((open) => !open);
+              }}
+            >
+              更多
+            </button>
+            <div
+              ref={actionsPanel}
+              class="subscription-actions-panel"
+              id={actionsMenuId}
+              hidden={!actionsOpen()}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  runMenuAction(() => props.onEdit(props.subscription))
+                }
+              >
+                编辑
+              </button>
+              <Show when={!isRecurring() && props.onTopUpChange}>
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => openTopUp())}
+                >
+                  追加充值
+                </button>
+              </Show>
+              <button
+                type="button"
+                class="danger"
+                onClick={() => runMenuAction(() => setDeleteOpen(true))}
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <Show when={hasDetails()}>

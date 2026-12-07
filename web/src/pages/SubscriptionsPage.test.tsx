@@ -185,6 +185,7 @@ describe("订阅列表页", () => {
     expect(
       screen.getByText("¥180.00", { selector: ".balance-amount" })
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
     fireEvent.click(screen.getByRole("button", { name: "追加充值" }));
     fireEvent.input(screen.getByLabelText("充值金额 (¥)"), {
       target: { value: "25" },
@@ -238,6 +239,7 @@ describe("订阅列表页", () => {
     });
     renderAt("/subscriptions");
     await screen.findByRole("heading", { name: "Prepaid" });
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
     fireEvent.click(screen.getByRole("button", { name: "追加充值" }));
     fireEvent.input(screen.getByLabelText("充值金额 (¥)"), {
       target: { value: "5" },
@@ -368,7 +370,7 @@ describe("订阅列表页", () => {
     expect(status.closest(".cell-quota")).toBeTruthy();
     expect(document.querySelector(".top-up-history ul")).toBeNull();
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "追加充值" })
+      screen.getByRole("button", { name: "更多" })
     );
   });
 
@@ -386,9 +388,9 @@ describe("订阅列表页", () => {
     renderAt("/subscriptions");
 
     await screen.findByRole("heading", { name: "Prepaid" });
-    const trigger = screen.getByRole("button", { name: "追加充值" });
-    trigger.focus();
+    const trigger = screen.getByRole("button", { name: "更多" });
     fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "追加充值" }));
 
     const dialog = screen.getByRole("dialog", { name: "追加充值" });
     const amount = screen.getByLabelText("充值金额 (¥)");
@@ -473,7 +475,8 @@ describe("订阅列表页", () => {
     renderAt("/subscriptions");
 
     await screen.findByRole("heading", { name: "Prepaid" });
-    fireEvent.click(screen.getAllByRole("button", { name: "编辑" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
 
     const amount = screen.getByLabelText(/^累计充值 \(¥\)/) as HTMLInputElement;
     expect(amount.readOnly).toBe(true);
@@ -567,7 +570,8 @@ describe("订阅列表页", () => {
     });
 
     renderAt("/subscriptions");
-    fireEvent.click(await screen.findByRole("button", { name: "删除" }));
+    fireEvent.click(await screen.findByRole("button", { name: "更多" }));
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
     fireEvent.click(screen.getByRole("button", { name: "继续删除" }));
     fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
 

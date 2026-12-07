@@ -56,9 +56,11 @@ describe("SubscriptionCard deletion confirmation", () => {
   it("moves focus into the dialog and returns it on Escape", async () => {
     const { result } = renderCard(makeSubscription());
 
-    const trigger = result.getByRole("button", { name: "删除" });
-    trigger.focus();
+    const trigger = result.getByRole("button", { name: "更多" });
+    expect(result.queryByRole("button", { name: "删除" })).toBeNull();
     fireEvent.click(trigger);
+    fireEvent.click(result.getByRole("button", { name: "删除" }));
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
 
     // Focus lands on the first button inside the dialog (取消); the hook
     // focuses in a microtask, once the dialog is attached.
@@ -78,6 +80,7 @@ describe("SubscriptionCard deletion confirmation", () => {
   it("requires two confirmations before deleting a subscription", () => {
     const { onDelete, result } = renderCard(makeSubscription());
 
+    fireEvent.click(result.getByRole("button", { name: "更多" }));
     fireEvent.click(result.getByRole("button", { name: "删除" }));
     expect(result.getByText("确认删除订阅")).toBeTruthy();
     expect(onDelete).not.toHaveBeenCalled();
@@ -94,6 +97,7 @@ describe("SubscriptionCard deletion confirmation", () => {
   it("cancelling the confirmation does not delete the subscription", () => {
     const { onDelete, result } = renderCard(makeSubscription());
 
+    fireEvent.click(result.getByRole("button", { name: "更多" }));
     fireEvent.click(result.getByRole("button", { name: "删除" }));
     fireEvent.click(result.getByRole("button", { name: "取消" }));
 
@@ -124,6 +128,7 @@ describe("SubscriptionCard baseline rendering", () => {
     expect(result.getByText("¥120.00/年")).toBeTruthy();
     expect(result.getByText("活跃")).toBeTruthy();
     expect(result.getByText("月度额度")).toBeTruthy();
+    fireEvent.click(result.getByRole("button", { name: "更多" }));
     expect(result.getByRole("button", { name: "编辑" })).toBeTruthy();
   });
 
