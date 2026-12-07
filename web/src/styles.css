@@ -3526,6 +3526,33 @@ button {
   .notifications-page {
     padding: 16px 14px 36px;
   }
+  /* Keep each recharge as one record while giving its timestamp and amount
+     their own line on narrow screens. The actions stay attached to that
+     record instead of forcing the ledger wider than its container. */
+  .top-up-history li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 0.5rem;
+  }
+  .top-up-history li > span,
+  .top-up-history li > time {
+    grid-column: 1;
+  }
+  .top-up-history li > span {
+    grid-row: 1;
+  }
+  .top-up-history li > time {
+    grid-row: 2;
+  }
+  .top-up-history .top-up-actions {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    align-self: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .top-up-history .top-up-actions button {
+    min-height: 44px;
+  }
   /* The proxy ledger keeps the same column rhythm but drops the fixed header
      and restacks each row into a compact two-line record at narrow widths. */
   .proxy-list-header {
