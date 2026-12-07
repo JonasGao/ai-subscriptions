@@ -52,7 +52,6 @@ export const ResetScheduleGrid: Component<ResetScheduleGridProps> = (props) => {
 
   return (
     <div class="reset-schedule-grid">
-      <span class="reset-schedule-grid-title">额度重置计划</span>
       <div class="reset-schedule-grid-body">
         <For each={visible()}>
           {(schedule) => (

@@ -216,9 +216,6 @@ export const QuotaProgress: Component<{
         <div class="usage-block quota-block">
           <div class="usage-row">
             <span class="usage-label">额度余额</span>
-            <span class="usage-amount">
-              {props.current} / {props.total}
-            </span>
             <span class="usage-percent">剩余 {percent()!.toFixed(1)}%</span>
           </div>
           <div
@@ -228,12 +225,16 @@ export const QuotaProgress: Component<{
             aria-valuemin="0"
             aria-valuemax="100"
             aria-valuenow={rounded()}
+            aria-valuetext={`剩余 ${percent()!.toFixed(1)}%`}
           >
             <div
               class={`usage-progress-fill ${value()}`}
               style={{ width: `${rounded()}%` }}
             />
           </div>
+          <span class="usage-amount">
+            {props.current} / {props.total}
+          </span>
         </div>
       )}
     </Show>
@@ -260,9 +261,6 @@ const UsageWindowRow: Component<{ label: string; window: UsageWindow }> = (
     <div class="usage-block">
       <div class="usage-row">
         <span class="usage-label">{props.label}</span>
-        <span class="usage-amount">
-          {props.window.used} / {props.window.limit}
-        </span>
         <Show when={percent() !== null}>
           <span class="usage-percent">已用 {percent()!.toFixed(1)}%</span>
         </Show>
@@ -276,6 +274,7 @@ const UsageWindowRow: Component<{ label: string; window: UsageWindow }> = (
             aria-valuemin="0"
             aria-valuemax="100"
             aria-valuenow={rounded()}
+            aria-valuetext={`已用 ${percent()!.toFixed(1)}%`}
           >
             <div
               class={`usage-progress-fill ${value()}`}
@@ -284,6 +283,9 @@ const UsageWindowRow: Component<{ label: string; window: UsageWindow }> = (
           </div>
         )}
       </Show>
+      <span class="usage-amount">
+        {props.window.used} / {props.window.limit}
+      </span>
     </div>
   );
 };

@@ -1541,11 +1541,6 @@ body {
   border-top: 1px solid color-mix(in srgb, var(--fg) 26%, transparent);
 }
 
-.reset-schedule-grid-title {
-  color: var(--muted);
-  font-size: 0.8rem;
-}
-
 .reset-schedule-grid-body {
   display: flex;
   flex-direction: column;
@@ -1565,6 +1560,7 @@ body {
 }
 
 .reset-schedule-grid-row button {
+  min-height: 24px;
   padding: 0.05rem 0.45rem;
   border: 1px solid color-mix(in srgb, var(--fg) 36%, transparent);
   border-radius: 0;
@@ -3291,11 +3287,15 @@ button {
   font-size: 0.75rem;
 }
 .cell-quota .usage-amount {
+  color: var(--muted);
+  font-size: 0.7rem;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .cell-quota .usage-percent {
+  color: var(--fg);
   margin-inline-start: auto;
+  white-space: nowrap;
 }
 .quota-feedback,
 .cell-quota .subscription-card-query-error {
@@ -3390,12 +3390,9 @@ button {
    cards: the band's own rule replaces their frames. */
 .subscription-card-details .reset-schedule-grid {
   gap: 2px;
+  max-inline-size: 32rem;
   padding-top: 0;
   border-top: 0;
-}
-.subscription-card-details .reset-schedule-grid-title {
-  font-size: 0.68rem;
-  letter-spacing: 0.04em;
 }
 .subscription-card-details .reset-schedule-grid-body {
   gap: 2px;
@@ -3742,7 +3739,8 @@ button {
   .cell-actions {
     grid-area: 4 / 1 / 5 / -1;
   }
-  .cell-actions .subscription-toggle-details {
+  .cell-actions .subscription-toggle-details,
+  .reset-schedule-grid-row button {
     min-height: 44px;
   }
   .stats-cards {
