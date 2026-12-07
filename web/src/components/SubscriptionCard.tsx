@@ -134,6 +134,7 @@ function cycleLabel(subscription: Subscription): string {
  * linkage, #34's reset-time calibration and the two-step delete.
  */
 export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
+  let topUpTrigger: HTMLButtonElement | undefined;
   const [deleteOpen, setDeleteOpen] = createSignal(false);
   const [deleteStep, setDeleteStep] = createSignal<1 | 2>(1);
   const [modelsOpen, setModelsOpen] = createSignal(false);
@@ -234,6 +235,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
 
   const deleteFocus = createDialogFocus(closeDelete);
   const confirmFocus = createDialogFocus(() => query.setConfirmOpen(false));
+  const topUpFocus = createDialogFocus(() => setTopUpOpen(false));
 
   const toggleStatus = () => {
     if (!canToggleStatus()) return;
@@ -289,7 +291,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     }
   };
 
-  const removeTopUp = async (id: string) => {
+  const removeTopUp = async (id: string, button: HTMLButtonElement) => {
     setTopUpSuccess(null);
     setTopUpError(null);
     try {
@@ -299,6 +301,9 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       });
       if (updated) props.onSubscriptionUpdate?.(updated);
       setTopUpSuccess("充值记录已删除");
+      if (!button.isConnected && document.activeElement === document.body) {
+        topUpTrigger?.focus();
+      }
     } catch (error) {
       setTopUpError(
         error instanceof Error ? error.message : "删除充值记录失败"
@@ -466,7 +471,12 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
           删除
         </button>
         <Show when={!isRecurring() && props.onTopUpChange}>
-          <button type="button" onClick={() => openTopUp()} title="追加充值">
+          <button
+            ref={topUpTrigger}
+            type="button"
+            onClick={() => openTopUp()}
+            title="追加充值"
+          >
             追加充值
           </button>
         </Show>
@@ -474,40 +484,51 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
 
       <Show when={hasDetails()}>
         <div class="subscription-card-details" role="cell" aria-colspan="5">
-          <Show when={!isRecurring() && topUps().length > 0}>
+          <Show
+            when={!isRecurring() && (topUps().length > 0 || topUpSuccess())}
+          >
             <section class="top-up-history" aria-label="充值记录">
-              <h4>充值记录</h4>
-              <ul>
-                <For each={topUps()}>
-                  {(entry) => (
-                    <li>
-                      <span>¥{entry.amount.toFixed(2)}</span>
-                      <time dateTime={entry.occurredAt}>
-                        {formatTopUpTime(entry.occurredAt)}
-                      </time>
-                      <div class="top-up-actions">
-                        <button type="button" onClick={() => openTopUp(entry)}>
-                          编辑
-                        </button>
-                        <button
-                          type="button"
-                          class="danger"
-                          onClick={() => removeTopUp(entry.id)}
-                        >
-                          删除
-                        </button>
-                      </div>
-                    </li>
-                  )}
-                </For>
-              </ul>
+              <div class="top-up-history-header">
+                <h4>充值记录</h4>
+                <Show when={topUpSuccess()}>
+                  <p role="status">{topUpSuccess()}</p>
+                </Show>
+              </div>
+              <Show when={topUps().length > 0}>
+                <ul>
+                  <For each={topUps()}>
+                    {(entry) => (
+                      <li>
+                        <span>¥{entry.amount.toFixed(2)}</span>
+                        <time dateTime={entry.occurredAt}>
+                          {formatTopUpTime(entry.occurredAt)}
+                        </time>
+                        <div class="top-up-actions">
+                          <button
+                            type="button"
+                            onClick={() => openTopUp(entry)}
+                          >
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            class="danger"
+                            onClick={(event) =>
+                              removeTopUp(entry.id, event.currentTarget)
+                            }
+                          >
+                            删除
+                          </button>
+                        </div>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </Show>
               <Show when={topUpError()}>
                 <p role="alert">{topUpError()}</p>
               </Show>
             </section>
-          </Show>
-          <Show when={topUpSuccess()}>
-            <p role="status">{topUpSuccess()}</p>
           </Show>
           <Show when={showsResetGrid()}>
             <ResetScheduleGrid
@@ -549,8 +570,18 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
 
       <Show when={topUpOpen()}>
         <div class="dialog-backdrop">
-          <div class="dialog" role="dialog" aria-modal="true">
-            <h2>{editingTopUp() ? "编辑充值记录" : "追加充值"}</h2>
+          <div
+            class="dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={props.subscription.id + "-top-up-dialog-title"}
+            tabindex="-1"
+            ref={topUpFocus.ref}
+            onKeyDown={topUpFocus.onKeyDown}
+          >
+            <h2 id={props.subscription.id + "-top-up-dialog-title"}>
+              {editingTopUp() ? "编辑充值记录" : "追加充值"}
+            </h2>
             <form onSubmit={saveTopUp}>
               <label>
                 充值金额

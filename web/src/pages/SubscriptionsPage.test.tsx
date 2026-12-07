@@ -192,9 +192,9 @@ describe("订阅列表页", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "保存" }).closest("form")!
     );
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "充值记录已保存"
-    );
+    const saveStatus = await screen.findByRole("status");
+    expect(saveStatus).toHaveTextContent("充值记录已保存");
+    expect(saveStatus.closest(".top-up-history-header")).toBeTruthy();
     expect(screen.getAllByText("¥15.00").length).toBeGreaterThan(0);
     expect(
       fetchMock.mock.calls.some(
@@ -301,11 +301,49 @@ describe("订阅列表页", () => {
     renderAt("/subscriptions");
 
     await screen.findByRole("heading", { name: "Prepaid" });
-    fireEvent.click(document.querySelector(".top-up-history button.danger")!);
+    const deleteButton = document.querySelector(
+      ".top-up-history button.danger"
+    ) as HTMLButtonElement;
+    deleteButton.focus();
+    fireEvent.click(deleteButton);
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "充值记录已删除"
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("充值记录已删除");
+    expect(status.closest(".top-up-history-header")).toBeTruthy();
+    expect(document.querySelector(".top-up-history ul")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "追加充值" })
     );
+  });
+
+  it("keeps keyboard focus inside the top-up dialog and returns it on Escape", async () => {
+    stubFetch(
+      baseStubs([
+        subscription({
+          id: "prepaid",
+          name: "Prepaid",
+          subscriptionType: "one-time",
+          topUps: [],
+        }),
+      ])
+    );
+    renderAt("/subscriptions");
+
+    await screen.findByRole("heading", { name: "Prepaid" });
+    const trigger = screen.getByRole("button", { name: "追加充值" });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "追加充值" });
+    const amount = screen.getByLabelText("充值金额");
+    await waitFor(() => expect(document.activeElement).toBe(amount));
+    screen.getByRole("button", { name: "保存" }).focus();
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(document.activeElement).toBe(amount);
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it("renders subscriptions and their tags from the API", async () => {
@@ -338,18 +376,20 @@ describe("订阅列表页", () => {
 
     renderAt("/subscriptions");
 
-    expect(await screen.findByRole("heading", { name: "Prepaid" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Prepaid" })
+    ).toBeTruthy();
     expect(screen.getByRole("heading", { name: "充值记录" })).toBeTruthy();
     expect(screen.getAllByText("¥100.00")).toHaveLength(3);
     const displayedDates = screen.getAllByText(/2025/);
     expect(displayedDates).toHaveLength(3);
-    expect(
-      displayedDates.map((date) => date.getAttribute("datetime"))
-    ).toEqual([
-      "2025-01-01T00:00:00.000Z",
-      "2025-02-01T00:00:00.000Z",
-      "2025-03-01T00:00:00.000Z",
-    ]);
+    expect(displayedDates.map((date) => date.getAttribute("datetime"))).toEqual(
+      [
+        "2025-01-01T00:00:00.000Z",
+        "2025-02-01T00:00:00.000Z",
+        "2025-03-01T00:00:00.000Z",
+      ]
+    );
     expect(screen.getAllByText("¥300.00")).toHaveLength(2);
     expect(screen.getAllByText("¥150.00")).toHaveLength(2);
     expect(screen.getByText(/当前可用余额/)).toBeTruthy();
