@@ -1,4 +1,12 @@
-import { createSignal, For, Show, type Component } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  Show,
+  type Component,
+} from "solid-js";
 import type {
   Provider,
   Subscription,
@@ -16,6 +24,7 @@ import {
 import { getAmountPercent } from "../subscriptions/usage";
 import {
   BalanceInfoRows,
+  hasBalanceDetails,
   oneTimeBalance,
   oneTimeProgress,
   QuotaProgress,
@@ -36,6 +45,9 @@ interface SubscriptionCardProps {
   index?: number;
   tags?: Tag[];
   providers?: Provider[];
+  detailsExpanded?: boolean;
+  onToggleDetails?: () => void;
+  onDetailsAvailable?: (id: string, available: boolean) => void;
   onEdit: (subscription: Subscription) => void;
   onDelete: (id: string) => void;
   onStatusChange: (id: string, status: "active" | "paused") => void;
@@ -126,15 +138,18 @@ function cycleLabel(subscription: Subscription): string {
 }
 
 /**
- * SubscriptionCard is one seven-column row of the timetable: 序号 / 服务 /
- * 金额 / 账单周期 / 状态 / 下次重置四轨 / 操作, sharing the header's grid
- * template so every rail lands under its date tick. Notes, reset schedules and
- * live query reads fold into a recessed detail line spanning columns 2–6.
- * The card keeps #28's query affordances (额度 / 模型), #29's auto-exhaust
- * linkage, #34's reset-time calibration and the two-step delete.
+ * The row keeps quota progress visible while its timetable, recharge history
+ * and other details can be opened on demand.
  */
 export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
   let topUpTrigger: HTMLButtonElement | undefined;
+  const detailsId = `subscription-details-${createUniqueId()}`;
+  const [localDetailsExpanded, setLocalDetailsExpanded] = createSignal(false);
+  const detailsExpanded = () => props.detailsExpanded ?? localDetailsExpanded();
+  const toggleDetails = () => {
+    if (props.onToggleDetails) props.onToggleDetails();
+    else setLocalDetailsExpanded((expanded) => !expanded);
+  };
   const [deleteOpen, setDeleteOpen] = createSignal(false);
   const [deleteStep, setDeleteStep] = createSignal<1 | 2>(1);
   const [modelsOpen, setModelsOpen] = createSignal(false);
@@ -311,20 +326,29 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     }
   };
 
-  const showsResetGrid = () =>
-    Boolean(props.onScheduleToggle) &&
+  const enabledSchedules = () =>
+    (props.subscription.resetSchedules ?? []).filter(
+      (schedule) => schedule.enabled
+    );
+  const showsTimetable = () =>
     isRecurring() &&
-    (props.subscription.resetSchedules ?? []).length > 0;
+    (Boolean(props.subscription.renewalDate) || enabledSchedules().length > 0);
+  const balanceDetails = () => {
+    const balance = query.balance();
+    return balance && hasBalanceDetails(balance) ? balance : null;
+  };
+  const warnings = () => query.usage()?.warnings;
 
   const hasDetails = () =>
-    showsResetGrid() ||
-    hasQuotaProgress() ||
-    Boolean(query.balance()) ||
-    Boolean(query.usage()) ||
-    Boolean(query.error()) ||
-    Boolean(topUpSuccess()) ||
+    showsTimetable() ||
+    Boolean(balanceDetails()) ||
+    Boolean(warnings()?.length) ||
     Boolean(props.subscription.notes) ||
     (!isRecurring() && topUps().length > 0);
+
+  const subscriptionId = props.subscription.id;
+  createEffect(() => props.onDetailsAvailable?.(subscriptionId, hasDetails()));
+  onCleanup(() => props.onDetailsAvailable?.(subscriptionId, false));
 
   return (
     <article
@@ -420,13 +444,33 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
         </button>
       </div>
 
-      <div class="cell cell-axis" role="cell">
-        <TimetableAxis
-          renewalDate={props.subscription.renewalDate}
-          resetSchedules={props.subscription.resetSchedules ?? []}
-          oneTime={props.subscription.subscriptionType === "one-time"}
-          now={now()}
-        />
+      <div class="cell cell-quota" role="cell">
+        <Show when={hasQuotaProgress()}>
+          <QuotaProgress current={quotaCurrent()} total={quotaTotal()} />
+        </Show>
+        <Show when={query.usage()}>
+          {(usage) => <UsageWindows usage={usage()} />}
+        </Show>
+        <Show when={query.loading()}>
+          <p class="quota-feedback" role="status">
+            正在查询额度…
+          </p>
+        </Show>
+        <Show when={query.error()}>
+          <p class="subscription-card-query-error" role="alert">
+            {query.error()}
+          </p>
+        </Show>
+        <Show when={topUpSuccess()}>
+          <p class="quota-feedback" role="status">
+            {topUpSuccess()}
+          </p>
+        </Show>
+        <Show when={topUpError() && !topUpOpen()}>
+          <p class="subscription-card-query-error" role="alert">
+            {topUpError()}
+          </p>
+        </Show>
       </div>
 
       <div class="cell cell-actions" role="cell">
@@ -480,85 +524,93 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
             追加充值
           </button>
         </Show>
+        <Show when={hasDetails()}>
+          <button
+            type="button"
+            class="ghost subscription-toggle-details"
+            aria-expanded={detailsExpanded()}
+            aria-controls={detailsId}
+            onClick={toggleDetails}
+          >
+            {detailsExpanded() ? "收起详情" : "展开详情"}
+          </button>
+        </Show>
       </div>
 
       <Show when={hasDetails()}>
-        <div class="subscription-card-details" role="cell" aria-colspan="5">
-          <Show
-            when={!isRecurring() && (topUps().length > 0 || topUpSuccess())}
-          >
-            <section class="top-up-history" aria-label="充值记录">
-              <div class="top-up-history-header">
-                <h4>充值记录</h4>
-                <Show when={topUpSuccess()}>
-                  <p role="status">{topUpSuccess()}</p>
-                </Show>
-              </div>
-              <Show when={topUps().length > 0}>
-                <ul>
-                  <For each={topUps()}>
-                    {(entry) => (
-                      <li>
-                        <span>¥{entry.amount.toFixed(2)}</span>
-                        <time dateTime={entry.occurredAt}>
-                          {formatTopUpTime(entry.occurredAt)}
-                        </time>
-                        <div class="top-up-actions">
-                          <button
-                            type="button"
-                            onClick={() => openTopUp(entry)}
-                          >
-                            编辑
-                          </button>
-                          <button
-                            type="button"
-                            class="danger"
-                            onClick={(event) =>
-                              removeTopUp(entry.id, event.currentTarget)
-                            }
-                          >
-                            删除
-                          </button>
-                        </div>
-                      </li>
-                    )}
-                  </For>
-                </ul>
+        <div
+          class="subscription-card-details"
+          role="cell"
+          aria-colspan="5"
+          id={detailsId}
+          hidden={!detailsExpanded()}
+        >
+          <Show when={showsTimetable()}>
+            <section
+              class="subscription-reset-details"
+              aria-label="续费与额度重置"
+            >
+              <h4>续费与额度重置</h4>
+              <Show
+                when={props.onScheduleToggle && enabledSchedules().length > 0}
+              >
+                <ResetScheduleGrid
+                  schedules={enabledSchedules()}
+                  onToggle={(scheduleId, exhausted) =>
+                    props.onScheduleToggle?.(
+                      subscriptionId,
+                      scheduleId,
+                      exhausted
+                    )
+                  }
+                />
               </Show>
-              <Show when={topUpError()}>
-                <p role="alert">{topUpError()}</p>
-              </Show>
+              <TimetableAxis
+                renewalDate={props.subscription.renewalDate}
+                resetSchedules={enabledSchedules()}
+                now={now()}
+              />
             </section>
           </Show>
-          <Show when={showsResetGrid()}>
-            <ResetScheduleGrid
-              schedules={props.subscription.resetSchedules ?? []}
-              onToggle={(scheduleId, exhausted) =>
-                props.onScheduleToggle?.(
-                  props.subscription.id,
-                  scheduleId,
-                  exhausted
-                )
-              }
-            />
+          <Show when={!isRecurring() && topUps().length > 0}>
+            <section class="top-up-history" aria-label="充值记录">
+              <h4>充值记录</h4>
+              <ul>
+                <For each={topUps()}>
+                  {(entry) => (
+                    <li>
+                      <span>¥{entry.amount.toFixed(2)}</span>
+                      <time dateTime={entry.occurredAt}>
+                        {formatTopUpTime(entry.occurredAt)}
+                      </time>
+                      <div class="top-up-actions">
+                        <button type="button" onClick={() => openTopUp(entry)}>
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          class="danger"
+                          onClick={(event) =>
+                            removeTopUp(entry.id, event.currentTarget)
+                          }
+                        >
+                          删除
+                        </button>
+                      </div>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
           </Show>
-          <Show when={hasQuotaProgress()}>
-            <QuotaProgress current={quotaCurrent()} total={quotaTotal()} />
+          <Show when={balanceDetails()}>
+            {(balance) => (
+              <dl class="subscription-balance-details">
+                <BalanceInfoRows balance={balance()} />
+              </dl>
+            )}
           </Show>
-          <Show when={query.balance()}>
-            {(balance) => <BalanceInfoRows balance={balance()} />}
-          </Show>
-          <Show when={query.usage()}>
-            {(usage) => <UsageWindows usage={usage()} />}
-          </Show>
-          <Show when={query.usage()}>
-            {(usage) => <UsageWarnings warnings={usage().warnings} />}
-          </Show>
-          <Show when={query.error()}>
-            <p class="subscription-card-query-error" role="alert">
-              {query.error()}
-            </p>
-          </Show>
+          <UsageWarnings warnings={warnings()} />
           <Show when={props.subscription.notes}>
             <div class="subscription-card-notes">
               <span>备注</span>

@@ -25,6 +25,18 @@ function isNumericAmount(value: string | null): value is string {
   return value !== null && Number.isFinite(parseFloat(value));
 }
 
+export function hasBalanceDetails(balance: BalanceResult): boolean {
+  return balance.balanceInfos.some(
+    (info) =>
+      isNumericAmount(info.total) ||
+      info.toppedUp !== null ||
+      info.granted !== null ||
+      info.used !== null ||
+      info.frozen !== null ||
+      Boolean(info.extras?.length)
+  );
+}
+
 /** BalanceInfoRows renders the non-null amount lines of a balance result. */
 export const BalanceInfoRows: Component<{ balance: BalanceResult }> = (
   props
@@ -161,12 +173,16 @@ export function oneTimeProgress(
   }
 
   const granted = first?.granted == null ? 0 : Number(first.granted);
-  const current = Math.max(0, available - (Number.isFinite(granted) ? granted : 0));
+  const current = Math.max(
+    0,
+    available - (Number.isFinite(granted) ? granted : 0)
+  );
   if (current === 0) {
     return { current, total: entries[entries.length - 1].amount };
   }
 
-  let consumed = entries.reduce((sum, entry) => sum + entry.amount, 0) - current;
+  let consumed =
+    entries.reduce((sum, entry) => sum + entry.amount, 0) - current;
   let batchIndex = entries.length - 1;
   for (let index = 0; index < entries.length; index += 1) {
     if (consumed < entries[index].amount) {

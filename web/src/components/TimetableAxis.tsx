@@ -6,22 +6,28 @@ import {
   urgencyColorForTheme,
 } from "../subscriptions/reset";
 
-/**
- * Timetable axis — the one signature move of the replacement visual world.
- *
- * Four tracks share a single 30-day axis. Each fill encodes the elapsed
- * proportion of that cycle, computed from the subscription's real data:
- *   - billing: 30-day window ending at renewalDate
- *   - fiveHour / weekly / monthly: each enabled schedule's own period ending
- *     at its nextResetTime
- * The rails span the full cell width, so they sit under the header's date
- * ticks on the same coordinate system. Track names live once, in the header
- * legend; the aria-label carries the per-track data for non-visual reads.
- * It is a chart, not navigation: no click handlers, no links, no controls.
- * Empty data produces an empty track, never invented numbers.
- */
+/** Four read-only tracks with a shared 30-day scale. */
+const DAY_MS = 86_400_000;
 
-const AXIS_MS = 30 * 24 * 60 * 60 * 1000;
+interface Tick {
+  label: string;
+  left: string;
+  edge: "first" | "last" | "middle";
+}
+
+function ticks(now: number): Tick[] {
+  const start = new Date(now);
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(start.getTime() + index * 5 * DAY_MS);
+    return {
+      label: `${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`,
+      left: `${((index / 6) * 100).toFixed(3)}%`,
+      edge: index === 0 ? "first" : index === 6 ? "last" : "middle",
+    };
+  });
+}
+
+const AXIS_MS = 30 * DAY_MS;
 
 const PERIOD_MS: Record<ResetScheduleType, number> = {
   fiveHour: 5 * 60 * 60 * 1000,
@@ -75,7 +81,6 @@ interface TimetableAxisProps {
   renewalDate?: string;
   resetSchedules?: ResetSchedule[];
   now: number;
-  oneTime?: boolean;
 }
 
 export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
@@ -139,54 +144,74 @@ export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
     <div
       class="timetable-axis"
       role="img"
-      aria-label={`四轨 30 天共轴：${spokenSummary() || "暂无班次"}`}
+      aria-label={`四轨 30 天共轴：${spokenSummary() || "暂无班次"}${remaining() ? `；最近一次 ${remaining()}` : ""}`}
     >
-      <Show
-        when={!props.oneTime}
-        fallback={<p class="timetable-axis-empty">一次性订阅 · 无重置班次</p>}
-      >
-        <div class="timetable-tracks">
-          <For each={TRACKS}>
-            {(track) => {
-              const endsAt = () =>
-                track.type === null
-                  ? props.renewalDate
-                  : schedules().find((schedule) => schedule.type === track.type)
-                      ?.nextResetTime;
-              const share = () =>
-                track.type === null
-                  ? elapsedShare(AXIS_MS, props.renewalDate, props.now)
-                  : elapsedShare(PERIOD_MS[track.type], endsAt(), props.now);
-              const marker = () => axisPosition(endsAt(), props.now);
-              return (
-                <div class="timetable-row">
-                  <div
-                    class="timetable-rail"
-                    title={railTitle(track.label, endsAt())}
-                  >
-                    <Show when={share() !== null}>
-                      <div
-                        class={`timetable-fill timetable-${track.key}`}
-                        style={{ width: `${(share()! * 100).toFixed(1)}%` }}
-                      />
-                    </Show>
-                    <Show when={marker() !== null}>
-                      <span
-                        class="timetable-notch"
-                        style={{ left: `${(marker()! * 100).toFixed(1)}%` }}
-                        title={endsAt() ?? undefined}
-                      />
-                    </Show>
-                  </div>
+      <span class="timetable-legend">
+        <For each={TRACKS}>
+          {(item) => (
+            <span class="timetable-legend-item">
+              <span
+                class={`tt-chip timetable-${item.key}`}
+                aria-hidden="true"
+              />
+              {item.label}
+            </span>
+          )}
+        </For>
+      </span>
+      <div class="timetable-ticks" aria-hidden="true">
+        <For each={ticks(props.now)}>
+          {(tick) => (
+            <span
+              class={`timetable-tick ${tick.edge}`}
+              style={{ left: tick.left }}
+            >
+              {tick.label}
+            </span>
+          )}
+        </For>
+      </div>
+      <div class="timetable-tracks">
+        <For each={TRACKS}>
+          {(track) => {
+            const endsAt = () =>
+              track.type === null
+                ? props.renewalDate
+                : schedules().find((schedule) => schedule.type === track.type)
+                    ?.nextResetTime;
+            const share = () =>
+              track.type === null
+                ? elapsedShare(AXIS_MS, props.renewalDate, props.now)
+                : elapsedShare(PERIOD_MS[track.type], endsAt(), props.now);
+            const marker = () => axisPosition(endsAt(), props.now);
+            return (
+              <div class="timetable-row">
+                <div
+                  class="timetable-rail"
+                  title={railTitle(track.label, endsAt())}
+                >
+                  <Show when={share() !== null}>
+                    <div
+                      class={`timetable-fill timetable-${track.key}`}
+                      style={{ width: `${(share()! * 100).toFixed(1)}%` }}
+                    />
+                  </Show>
+                  <Show when={marker() !== null}>
+                    <span
+                      class="timetable-notch"
+                      style={{ left: `${(marker()! * 100).toFixed(1)}%` }}
+                      title={endsAt() ?? undefined}
+                    />
+                  </Show>
                 </div>
-              );
-            }}
-          </For>
-        </div>
-        <p class="timetable-when" style={{ color: urgency() }}>
-          {remaining() || "暂无续费或重置时间"}
-        </p>
-      </Show>
+              </div>
+            );
+          }}
+        </For>
+      </div>
+      <p class="timetable-when" style={{ color: urgency() }}>
+        {remaining() ? `最近一次 · ${remaining()}` : "暂无续费或重置时间"}
+      </p>
     </div>
   );
 };

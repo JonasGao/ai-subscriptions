@@ -1,7 +1,13 @@
 // Page-level flow for ticket #26: the list renders real API data, and
 // create → pause → delete round-trips through the subscription routes.
 
-import { cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderAt, stubFetch } from "../test-utils";
 import type { Subscription } from "../subscriptions/types";
@@ -67,6 +73,53 @@ afterEach(() => {
 });
 
 describe("订阅列表页", () => {
+  it("folds details by default and applies bulk toggles to the filtered rows", async () => {
+    stubFetch(
+      baseStubs([
+        subscription({
+          renewalDate: "2027-01-01T00:00:00Z",
+          notes: "周期订阅备注",
+        }),
+        subscription({
+          id: "prepaid",
+          name: "Prepaid",
+          subscriptionType: "one-time",
+          notes: "一次性订阅备注",
+        }),
+        subscription({ id: "no-details", name: "No details" }),
+      ])
+    );
+    renderAt("/subscriptions");
+
+    const heading = await screen.findByRole("heading", { name: "Kimi Code" });
+    const kimi = within(heading.closest("article")!);
+    const disclosure = kimi.getByRole("button", { name: "展开详情" });
+    const panel = document.getElementById(
+      disclosure.getAttribute("aria-controls")!
+    )!;
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    expect(panel).toHaveAttribute("hidden");
+    expect(kimi.queryByRole("img", { name: /四轨/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "展开详情" })).toHaveLength(2);
+
+    fireEvent.click(disclosure);
+    expect(kimi.getByRole("img", { name: /四轨/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "展开全部详情" }));
+    expect(screen.getAllByRole("button", { name: "收起详情" })).toHaveLength(2);
+
+    const search = screen.getByRole("searchbox", { name: "搜索订阅" });
+    fireEvent.input(search, { target: { value: "Kimi" } });
+    fireEvent.click(screen.getByRole("button", { name: "收起全部详情" }));
+    expect(screen.queryByRole("img", { name: /四轨/ })).toBeNull();
+
+    fireEvent.input(search, { target: { value: "" } });
+    expect(screen.getAllByRole("button", { name: "收起详情" })).toHaveLength(1);
+    const prepaid = screen
+      .getByRole("heading", { name: "Prepaid" })
+      .closest("article")!;
+    expect(within(prepaid).getByText("一次性订阅备注")).toBeVisible();
+  });
+
   it("updates a queried balance and its progress after appending a top-up", async () => {
     const original = subscription({
       id: "prepaid",
@@ -194,7 +247,8 @@ describe("订阅列表页", () => {
     );
     const saveStatus = await screen.findByRole("status");
     expect(saveStatus).toHaveTextContent("充值记录已保存");
-    expect(saveStatus.closest(".top-up-history-header")).toBeTruthy();
+    expect(saveStatus.closest(".cell-quota")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
     expect(screen.getAllByText("¥15.00").length).toBeGreaterThan(0);
     expect(
       fetchMock.mock.calls.some(
@@ -254,6 +308,7 @@ describe("订阅列表页", () => {
     renderAt("/subscriptions");
 
     await screen.findByRole("heading", { name: "Prepaid" });
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
     fireEvent.click(document.querySelector(".top-up-history button")!);
     const occurredAt = screen.getByLabelText("发生时间") as HTMLInputElement;
     expect(occurredAt.value).toBe("2026-01-31T16:30");
@@ -301,6 +356,7 @@ describe("订阅列表页", () => {
     renderAt("/subscriptions");
 
     await screen.findByRole("heading", { name: "Prepaid" });
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
     const deleteButton = document.querySelector(
       ".top-up-history button.danger"
     ) as HTMLButtonElement;
@@ -309,7 +365,7 @@ describe("订阅列表页", () => {
 
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("充值记录已删除");
-    expect(status.closest(".top-up-history-header")).toBeTruthy();
+    expect(status.closest(".cell-quota")).toBeTruthy();
     expect(document.querySelector(".top-up-history ul")).toBeNull();
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "追加充值" })
@@ -379,6 +435,7 @@ describe("订阅列表页", () => {
     expect(
       await screen.findByRole("heading", { name: "Prepaid" })
     ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
     expect(screen.getByRole("heading", { name: "充值记录" })).toBeTruthy();
     expect(screen.getAllByText("¥100.00")).toHaveLength(3);
     const displayedDates = screen.getAllByText(/2025/);
@@ -462,6 +519,7 @@ describe("订阅列表页", () => {
     fireEvent.submit(document.querySelector("form")!);
 
     expect(await screen.findByRole("heading", { name: "新订阅" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
     expect(screen.getByRole("heading", { name: "充值记录" })).toBeTruthy();
     expect(screen.getAllByText("¥50.00").length).toBeGreaterThanOrEqual(2);
 

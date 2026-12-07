@@ -523,20 +523,22 @@ describe("SubscriptionCard balance display", () => {
   });
 });
 
-describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
-  it("renders inside the detail band, not the 金额 cell", () => {
+describe("SubscriptionCard one-time quota column", () => {
+  it("keeps the balance progress visible in the quota column", () => {
     const { result } = renderCard(
       makeSubscription({
         provider: "anthropic",
         price: 200,
         balance: 50,
         hasCredentials: false,
-        topUps: [{ id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" }],
+        topUps: [
+          { id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" },
+        ],
       })
     );
 
     const bar = result.getByRole("progressbar", { name: "额度余额" });
-    expect(bar.closest(".subscription-card-details")).not.toBeNull();
+    expect(bar.closest(".cell-quota")).not.toBeNull();
     expect(bar.closest(".cell-amount")).toBeNull();
   });
 
@@ -667,7 +669,9 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
         price: 200,
         balance: 50,
         hasCredentials: false,
-        topUps: [{ id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" }],
+        topUps: [
+          { id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" },
+        ],
       })
     );
 
@@ -700,7 +704,9 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
         price: 100,
         balance: 90,
         balanceCurrency: "CNY",
-        topUps: [{ id: "initial", amount: 100, occurredAt: "2025-01-01T00:00:00Z" }],
+        topUps: [
+          { id: "initial", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+        ],
       })
     );
 

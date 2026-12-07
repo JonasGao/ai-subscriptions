@@ -149,7 +149,8 @@ describe("重置计划页内流程", () => {
     });
 
     renderAt("/subscriptions");
-    fireEvent.click(await screen.findByRole("button", { name: "可用" }));
+    fireEvent.click(await screen.findByRole("button", { name: "展开详情" }));
+    fireEvent.click(screen.getByRole("button", { name: "可用" }));
 
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(

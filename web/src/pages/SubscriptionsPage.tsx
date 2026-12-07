@@ -1,4 +1,11 @@
-import { createSignal, For, onMount, Show, type Component } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  For,
+  onMount,
+  Show,
+  type Component,
+} from "solid-js";
 import { CloseIcon } from "../components/icons.tsx";
 import { createStore, reconcile } from "solid-js/store";
 import { useNavigate } from "@solidjs/router";
@@ -8,7 +15,6 @@ import { StatsCards } from "../components/StatsCards";
 import { SubscriptionCard } from "../components/SubscriptionCard";
 import { SubscriptionForm } from "../components/SubscriptionForm";
 import { TimetableHeader } from "../components/TimetableHeader";
-import { createNow } from "../lib/useNow";
 import {
   DragDropProvider,
   DragDropSensors,
@@ -96,7 +102,10 @@ export const SubscriptionsPage: Component = () => {
   const [selectedStatuses, setSelectedStatuses] =
     createSignal<SubscriptionStatus[]>(readStoredStatuses());
   const [search, setSearch] = createSignal("");
-  const now = createNow();
+  const [expandedDetails, setExpandedDetails] = createSignal(new Set<string>());
+  const [detailsAvailable, setDetailsAvailable] = createStore<
+    Record<string, true | undefined>
+  >({});
 
   const loadData = async () => {
     try {
@@ -132,7 +141,7 @@ export const SubscriptionsPage: Component = () => {
     }
   };
 
-  const visibleSubscriptions = () =>
+  const visibleSubscriptions = createMemo(() =>
     subscriptions
       .filter((subscription) => {
         const query = search().trim().toLowerCase();
@@ -149,7 +158,27 @@ export const SubscriptionsPage: Component = () => {
           selectedStatuses().includes(subscription.status);
         return searchMatch && categoryMatch && statusMatch;
       })
-      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+  );
+
+  const visibleDetails = createMemo(() =>
+    visibleSubscriptions()
+      .map((subscription) => subscription.id)
+      .filter((id) => detailsAvailable[id])
+  );
+  const allDetailsExpanded = () =>
+    visibleDetails().length > 0 &&
+    visibleDetails().every((id) => expandedDetails().has(id));
+  const updateExpandedDetails = (ids: string[], expand: boolean) => {
+    setExpandedDetails((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (expand) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
 
   const handleCategoryChange = (category: string) => {
     setSelectedCategory(category);
@@ -341,6 +370,7 @@ export const SubscriptionsPage: Component = () => {
   const handleDelete = async (id: string) => {
     try {
       await deleteSubscription(id);
+      updateExpandedDetails([id], false);
       setSubscriptions(
         reconcile(
           subscriptions.filter((item) => item.id !== id),
@@ -446,6 +476,17 @@ export const SubscriptionsPage: Component = () => {
                 )}
               </For>
             </fieldset>
+            <Show when={visibleDetails().length > 0}>
+              <button
+                type="button"
+                class="ghost"
+                onClick={() =>
+                  updateExpandedDetails(visibleDetails(), !allDetailsExpanded())
+                }
+              >
+                {allDetailsExpanded() ? "收起全部详情" : "展开全部详情"}
+              </button>
+            </Show>
           </section>
 
           <Show
@@ -481,7 +522,7 @@ export const SubscriptionsPage: Component = () => {
                   role="table"
                   aria-label="订阅台账"
                 >
-                  <TimetableHeader now={now()} />
+                  <TimetableHeader />
                   <For each={visibleSubscriptions()}>
                     {(subscription, index) => (
                       <SubscriptionCard
@@ -489,6 +530,16 @@ export const SubscriptionsPage: Component = () => {
                         index={index() + 1}
                         tags={tags()}
                         providers={providers()}
+                        detailsExpanded={expandedDetails().has(subscription.id)}
+                        onToggleDetails={() =>
+                          updateExpandedDetails(
+                            [subscription.id],
+                            !expandedDetails().has(subscription.id)
+                          )
+                        }
+                        onDetailsAvailable={(id, available) =>
+                          setDetailsAvailable(id, available ? true : undefined)
+                        }
                         onEdit={openEdit}
                         onDelete={handleDelete}
                         onStatusChange={handleStatusChange}
