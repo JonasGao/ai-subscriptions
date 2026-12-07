@@ -466,11 +466,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
           删除
         </button>
         <Show when={!isRecurring() && props.onTopUpChange}>
-          <button
-            type="button"
-            onClick={() => openTopUp()}
-            title="追加充值"
-          >
+          <button type="button" onClick={() => openTopUp()} title="追加充值">
             追加充值
           </button>
         </Show>
@@ -489,16 +485,18 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
                       <time dateTime={entry.occurredAt}>
                         {formatTopUpTime(entry.occurredAt)}
                       </time>
-                      <button type="button" onClick={() => openTopUp(entry)}>
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        class="danger"
-                        onClick={() => removeTopUp(entry.id)}
-                      >
-                        删除
-                      </button>
+                      <div class="top-up-actions">
+                        <button type="button" onClick={() => openTopUp(entry)}>
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          class="danger"
+                          onClick={() => removeTopUp(entry.id)}
+                        >
+                          删除
+                        </button>
+                      </div>
                     </li>
                   )}
                 </For>
