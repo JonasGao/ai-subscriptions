@@ -133,7 +133,7 @@ describe("订阅列表页", () => {
       screen.getByText("¥180.00", { selector: ".balance-amount" })
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "追加充值" }));
-    fireEvent.input(screen.getByLabelText("充值金额"), {
+    fireEvent.input(screen.getByLabelText("充值金额 (¥)"), {
       target: { value: "25" },
     });
     fireEvent.submit(
@@ -186,7 +186,7 @@ describe("订阅列表页", () => {
     renderAt("/subscriptions");
     await screen.findByRole("heading", { name: "Prepaid" });
     fireEvent.click(screen.getByRole("button", { name: "追加充值" }));
-    fireEvent.input(screen.getByLabelText("充值金额"), {
+    fireEvent.input(screen.getByLabelText("充值金额 (¥)"), {
       target: { value: "5" },
     });
     fireEvent.submit(
@@ -207,7 +207,7 @@ describe("订阅列表页", () => {
       ".top-up-history li:last-child button"
     ) as HTMLButtonElement;
     fireEvent.click(secondRecord);
-    fireEvent.input(screen.getByLabelText("充值金额"), {
+    fireEvent.input(screen.getByLabelText("充值金额 (¥)"), {
       target: { value: "7" },
     });
     fireEvent.submit(
@@ -335,7 +335,7 @@ describe("订阅列表页", () => {
     fireEvent.click(trigger);
 
     const dialog = screen.getByRole("dialog", { name: "追加充值" });
-    const amount = screen.getByLabelText("充值金额");
+    const amount = screen.getByLabelText("充值金额 (¥)");
     await waitFor(() => expect(document.activeElement).toBe(amount));
     screen.getByRole("button", { name: "保存" }).focus();
     fireEvent.keyDown(dialog, { key: "Tab" });

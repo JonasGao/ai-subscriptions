@@ -582,11 +582,11 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
             <h2 id={props.subscription.id + "-top-up-dialog-title"}>
               {editingTopUp() ? "编辑充值记录" : "追加充值"}
             </h2>
-            <form onSubmit={saveTopUp}>
+            <form class="top-up-form" onSubmit={saveTopUp}>
               <label>
-                充值金额
+                充值金额 (¥)
                 <input
-                  aria-label="充值金额"
+                  aria-label="充值金额 (¥)"
                   type="number"
                   min="0"
                   step="0.01"
