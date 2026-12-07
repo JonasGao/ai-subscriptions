@@ -93,6 +93,47 @@ export function deleteSubscription(id: string): Promise<{ success: boolean }> {
   });
 }
 
+export function createTopUp(
+  subscriptionId: string,
+  amount: number,
+  occurredAt: string
+): Promise<Subscription> {
+  return requestJSON<Subscription>(
+    `/api/subscriptions/${subscriptionId}/top-ups`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount, occurredAt }),
+    }
+  );
+}
+
+export function updateTopUp(
+  subscriptionId: string,
+  topUpId: string,
+  amount: number,
+  occurredAt: string
+): Promise<Subscription> {
+  return requestJSON<Subscription>(
+    `/api/subscriptions/${subscriptionId}/top-ups/${topUpId}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount, occurredAt }),
+    }
+  );
+}
+
+export function deleteTopUp(
+  subscriptionId: string,
+  topUpId: string
+): Promise<Subscription> {
+  return requestJSON<Subscription>(
+    `/api/subscriptions/${subscriptionId}/top-ups/${topUpId}`,
+    { method: "DELETE" }
+  );
+}
+
 export function reorderSubscriptions(
   subscriptionIds: string[]
 ): Promise<Subscription[]> {

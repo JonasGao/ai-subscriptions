@@ -21,6 +21,13 @@ type ResetSchedule struct {
 	UpdatedAt     string `json:"updatedAt"`
 }
 
+// TopUpEntry is one recorded recharge for a one-time subscription.
+type TopUpEntry struct {
+	ID         string  `json:"id"`
+	Amount     float64 `json:"amount"`
+	OccurredAt string  `json:"occurredAt"`
+}
+
 // Subscription is one AI service subscription.
 type Subscription struct {
 	ID                  string          `json:"id"`
@@ -39,6 +46,7 @@ type Subscription struct {
 	Balance             *float64        `json:"balance,omitempty"`
 	BalanceCurrency     string          `json:"balanceCurrency,omitempty"`
 	LowBalanceThreshold *float64        `json:"lowBalanceThreshold,omitempty"`
+	TopUps              []TopUpEntry    `json:"topUps,omitempty"`
 	ResetSchedules      []ResetSchedule `json:"resetSchedules,omitempty"`
 	PlanID              string          `json:"planId,omitempty"`
 	SortOrder           int             `json:"sortOrder"`

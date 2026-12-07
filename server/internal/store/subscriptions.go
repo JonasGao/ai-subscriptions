@@ -247,8 +247,39 @@ func (s *Store) subscriptions(ctx context.Context, q querier) ([]model.Subscript
 			return nil, err
 		}
 		subscriptions[i].TagIDs = tagIDs
+
+		if subscriptions[i].SubscriptionType == "one-time" {
+			topUps, err := s.topUps(ctx, q, subscriptions[i].ID)
+			if err != nil {
+				return nil, err
+			}
+			subscriptions[i].TopUps = topUps
+			subscriptions[i].Price = topUpTotal(topUps)
+		}
 	}
 	return subscriptions, nil
+}
+
+func (s *Store) topUps(ctx context.Context, q querier, subscriptionID string) ([]model.TopUpEntry, error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT id, amount, occurred_at
+		FROM top_up_entries
+		WHERE subscription_id = ?
+		ORDER BY occurred_at, rowid`, subscriptionID)
+	if err != nil {
+		return nil, fmt.Errorf("query top-ups: %w", err)
+	}
+	defer rows.Close()
+
+	topUps := make([]model.TopUpEntry, 0)
+	for rows.Next() {
+		var entry model.TopUpEntry
+		if err := rows.Scan(&entry.ID, &entry.Amount, &entry.OccurredAt); err != nil {
+			return nil, err
+		}
+		topUps = append(topUps, entry)
+	}
+	return topUps, rows.Err()
 }
 
 func (s *Store) resetSchedules(ctx context.Context, q querier, subscriptionID string) ([]model.ResetSchedule, error) {
@@ -347,8 +378,20 @@ func (s *Store) writeSubscriptionData(ctx context.Context, tx *sql.Tx, data *mod
 	}
 
 	for _, sub := range data.Subscriptions {
+		if sub.SubscriptionType == "one-time" {
+			sub.Price = topUpTotal(sub.TopUps)
+		} else {
+			sub.TopUps = nil
+		}
 		if err := s.insertSubscription(ctx, tx, sub); err != nil {
 			return err
+		}
+		for _, entry := range sub.TopUps {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO top_up_entries(id, subscription_id, amount, occurred_at)
+				VALUES(?, ?, ?, ?)`, entry.ID, sub.ID, entry.Amount, entry.OccurredAt); err != nil {
+				return fmt.Errorf("insert top-up for subscription %q: %w", sub.ID, err)
+			}
 		}
 		for position, tagID := range sub.TagIDs {
 			if _, err := tx.ExecContext(ctx, `

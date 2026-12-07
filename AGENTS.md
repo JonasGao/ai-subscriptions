@@ -95,7 +95,7 @@ unit 写到 `~/.config/systemd/user/ai-subscriptions.service`），其余目标�
 - **Go 测试**：表驱动，逐条映射旧 vitest 用例；`docs/parity-matrix.md` 是行为规范来源。
 - **前端测试**：vitest + `@solidjs/testing-library`（jsdom），文件与被测模块同目录 `*.test.ts(x)`。
 - **导入**：`web/` 使用相对路径（无 `@/` 别名）；Go 包按 `server/internal/<domain>` 组织。
-- **不改 API 形状**：auth 端点除外，其余契约以旧栈为准；领域术语见 `GLOSSARY.md` / `CONTEXT.md`。
+- **不改 API 形状**：auth 端点除外，其余契约以旧栈为准；领域词汇见 `GLOSSARY.md`，决策见 `docs/adr/`。
 - **数据目录不入库**：SQLite 库、备份与 `.env` 均属运行时状态。
 
 ## Data Model
@@ -104,7 +104,7 @@ unit 写到 `~/.config/systemd/user/ai-subscriptions.service`），其余目标�
   balance（可选，一次性订阅），凭据密文。
 - **Tool**：forms（CLI/TUI、GUI、Web）、isOpenSource、order（排序）。
 - **ProxySubscription**：独立于 AI 订阅，手动状态与专属标签。
-- 领域定义与关系以 `CONTEXT.md`、`GLOSSARY.md` 与 `docs/adr/` 为准。
+- 领域词汇与概念关系以 `GLOSSARY.md` 为准；领域决策见 `docs/adr/`。
 
 ## RTK Token Optimization
 
@@ -122,3 +122,17 @@ Commit after each completed development phase. Do not batch multiple phases into
 ```bash
 git status && git add <relevant-files> && git commit -m "<message>"
 ```
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context domain docs use the root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.

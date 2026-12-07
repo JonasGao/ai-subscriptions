@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -33,6 +35,9 @@ type DataService interface {
 	RenameTag(id, name string) (*model.Tag, error)
 	DeleteTag(id string) (*store.DeleteTagResult, error)
 	ReorderSubscriptions(ids []string) ([]model.Subscription, error)
+	CreateTopUp(subscriptionID string, amount float64, occurredAt string) (*model.Subscription, error)
+	UpdateTopUp(subscriptionID, topUpID string, amount float64, occurredAt string) (*model.Subscription, error)
+	DeleteTopUp(subscriptionID, topUpID string) (*model.Subscription, error)
 	// Reset-schedule surface (#27). AddResetSchedule/UpdateResetSchedule/
 	// DeleteResetSchedule back the schedule CRUD; ToggleScheduleExhausted is
 	// the manual "已用尽" switch (ADR-0007).
@@ -40,6 +45,79 @@ type DataService interface {
 	// CalibrateSubscriptionFromUsage reverse-derives reset-schedule config from
 	// an already-fetched usage result and persists it (ADR-0016, #34).
 	CalibrateSubscriptionFromUsage(subscriptionID string, result providers.UsageResult) (*model.Subscription, error)
+}
+
+func handleCreateTopUp(opts Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		amount, occurredAt, ok := decodeTopUpInput(w, r)
+		if !ok {
+			return
+		}
+		sub, err := opts.Data.CreateTopUp(chi.URLParam(r, "id"), amount, occurredAt)
+		if err != nil {
+			writeTopUpError(w, err)
+			return
+		}
+		writeJSONAligned(w, http.StatusCreated, newSubscriptionPayload(*sub))
+	}
+}
+
+func handleUpdateTopUp(opts Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		amount, occurredAt, ok := decodeTopUpInput(w, r)
+		if !ok {
+			return
+		}
+		sub, err := opts.Data.UpdateTopUp(chi.URLParam(r, "id"), chi.URLParam(r, "topUpID"), amount, occurredAt)
+		if err != nil {
+			writeTopUpError(w, err)
+			return
+		}
+		writeJSONAligned(w, http.StatusOK, newSubscriptionPayload(*sub))
+	}
+}
+
+func handleDeleteTopUp(opts Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sub, err := opts.Data.DeleteTopUp(chi.URLParam(r, "id"), chi.URLParam(r, "topUpID"))
+		if err != nil {
+			writeTopUpError(w, err)
+			return
+		}
+		writeJSONAligned(w, http.StatusOK, newSubscriptionPayload(*sub))
+	}
+}
+
+func decodeTopUpInput(w http.ResponseWriter, r *http.Request) (float64, string, bool) {
+	body, err := decodeObjectBody(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid JSON in request body")
+		return 0, "", false
+	}
+	amount, isNumber := body["amount"].(float64)
+	if !isNumber || amount < 0 || math.IsNaN(amount) || math.IsInf(amount, 0) {
+		writeError(w, http.StatusBadRequest, "Top-up amount must be a non-negative number")
+		return 0, "", false
+	}
+	occurredAt, isString := body["occurredAt"].(string)
+	if !isString || occurredAt == "" {
+		writeError(w, http.StatusBadRequest, "Top-up occurredAt must be a valid timestamp")
+		return 0, "", false
+	}
+	if _, err := time.Parse(time.RFC3339Nano, occurredAt); err != nil {
+		writeError(w, http.StatusBadRequest, "Top-up occurredAt must be a valid timestamp")
+		return 0, "", false
+	}
+	return amount, occurredAt, true
+}
+
+func writeTopUpError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrTopUpNotFound), errors.Is(err, store.ErrSubscriptionNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	default:
+		writeError(w, http.StatusBadRequest, err.Error())
+	}
 }
 
 // subscriptionPayload is the wire shape of a subscription
@@ -61,6 +139,7 @@ type subscriptionPayload struct {
 	Balance             *float64              `json:"balance,omitempty"`
 	BalanceCurrency     string                `json:"balanceCurrency,omitempty"`
 	LowBalanceThreshold *float64              `json:"lowBalanceThreshold,omitempty"`
+	TopUps              []model.TopUpEntry    `json:"topUps,omitempty"`
 	ResetSchedules      []model.ResetSchedule `json:"resetSchedules,omitempty"`
 	PlanID              string                `json:"planId,omitempty"`
 	TagIDs              []string              `json:"tagIds"`
@@ -73,6 +152,10 @@ func newSubscriptionPayload(sub model.Subscription) subscriptionPayload {
 	tagIDs := sub.TagIDs
 	if tagIDs == nil {
 		tagIDs = []string{}
+	}
+	topUps := sub.TopUps
+	if sub.SubscriptionType == "one-time" && topUps == nil {
+		topUps = []model.TopUpEntry{}
 	}
 	return subscriptionPayload{
 		ID:                  sub.ID,
@@ -90,6 +173,7 @@ func newSubscriptionPayload(sub model.Subscription) subscriptionPayload {
 		Balance:             sub.Balance,
 		BalanceCurrency:     sub.BalanceCurrency,
 		LowBalanceThreshold: sub.LowBalanceThreshold,
+		TopUps:              topUps,
 		ResetSchedules:      sub.ResetSchedules,
 		PlanID:              sub.PlanID,
 		TagIDs:              tagIDs,

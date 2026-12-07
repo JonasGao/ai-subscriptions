@@ -31,13 +31,13 @@ describe("StatsCards", () => {
           subscription({
             id: "t1",
             subscriptionType: "one-time",
-            price: 0,
+            price: 100,
             balance: 50,
           }),
           subscription({
             id: "t2",
             subscriptionType: "one-time",
-            price: 0,
+            price: 200,
             balance: 30,
           }),
         ]}
@@ -45,19 +45,19 @@ describe("StatsCards", () => {
     ));
 
     // Monthly = 20 + 120/12 = 30; yearly = 20*12 + 120 = 360.
-    // One-time subscriptions carry price 0; the stat sums their balance (#3195007).
+    // Cumulative top-ups and known available balance use separate totals.
     expect(screen.getByText("¥30.00")).toBeTruthy();
     expect(screen.getByText("¥360.00")).toBeTruthy();
+    expect(screen.getByText("¥300.00")).toBeTruthy();
     expect(screen.getByText("¥80.00")).toBeTruthy();
     expect(screen.getByText("周期性订阅 (2个)")).toBeTruthy();
-    expect(screen.getByText("活跃充值 (2个)")).toBeTruthy();
     expect(screen.getByText("周期性 2 · 一次性 2")).toBeTruthy();
     expect(screen.getByText("4")).toBeTruthy();
   });
 
   it("renders zero totals for an empty list", () => {
     render(() => <StatsCards subscriptions={[]} />);
-    expect(screen.getAllByText("¥0.00")).toHaveLength(3);
+    expect(screen.getAllByText("¥0.00")).toHaveLength(4);
     expect(screen.getByText("周期性 0 · 一次性 0")).toBeTruthy();
   });
 });

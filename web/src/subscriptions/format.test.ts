@@ -56,10 +56,7 @@ describe("getProviderCurrency", () => {
   });
 });
 
-/**
- * #3195007: a one-time subscription carries price 0; its amount lives in
- * balance. calculateOneTimeTotal must sum balances, never prices.
- */
+/** A one-time subscription's cumulative top-up amount is its price. */
 function oneTime(overrides: Partial<Subscription> = {}): Subscription {
   return {
     id: "one-time",
@@ -76,23 +73,23 @@ function oneTime(overrides: Partial<Subscription> = {}): Subscription {
 }
 
 describe("calculateOneTimeTotal", () => {
-  it("sums balance across one-time subscriptions and ignores price", () => {
+  it("sums cumulative top-up amounts across one-time subscriptions", () => {
     expect(
       calculateOneTimeTotal([
-        oneTime({ id: "a", price: 0, balance: 50 }),
-        oneTime({ id: "b", price: 0, balance: 30 }),
+        oneTime({ id: "a", price: 100, balance: 50 }),
+        oneTime({ id: "b", price: 30, balance: 30 }),
       ])
-    ).toBe(80);
+    ).toBe(130);
   });
 
-  it("does not fall back to price when balance is absent", () => {
-    expect(calculateOneTimeTotal([oneTime({ price: 500 })])).toBe(0);
+  it("does not fall back to balance when the cumulative amount is zero", () => {
+    expect(calculateOneTimeTotal([oneTime({ price: 0, balance: 500 })])).toBe(0);
   });
 
-  it("treats a missing balance as zero and skips recurring subscriptions", () => {
+  it("sums one-time amounts without a balance and skips recurring subscriptions", () => {
     expect(
       calculateOneTimeTotal([
-        oneTime({ id: "a", balance: 12.5 }),
+        oneTime({ id: "a", price: 12.5 }),
         oneTime({ id: "b" }),
         { ...oneTime({ id: "c" }), subscriptionType: "recurring", price: 99 },
       ])

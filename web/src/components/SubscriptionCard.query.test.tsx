@@ -531,12 +531,131 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
         price: 200,
         balance: 50,
         hasCredentials: false,
+        topUps: [{ id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" }],
       })
     );
 
     const bar = result.getByRole("progressbar", { name: "额度余额" });
     expect(bar.closest(".subscription-card-details")).not.toBeNull();
     expect(bar.closest(".cell-amount")).toBeNull();
+  });
+
+  it("uses the current and future FIFO recharge batches as the progress total", () => {
+    const { result } = renderCard(
+      makeSubscription({
+        provider: "anthropic",
+        price: 300,
+        balance: 150,
+        hasCredentials: false,
+        topUps: [
+          { id: "first", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+          { id: "second", amount: 100, occurredAt: "2025-02-01T00:00:00Z" },
+          { id: "third", amount: 100, occurredAt: "2025-03-01T00:00:00Z" },
+        ],
+      })
+    );
+
+    expect(result.getByText("150 / 200")).toBeTruthy();
+  });
+
+  it("moves to the final FIFO batch when earlier batches are exhausted", () => {
+    const { result } = renderCard(
+      makeSubscription({
+        provider: "anthropic",
+        balance: 90,
+        hasCredentials: false,
+        topUps: [
+          { id: "first", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+          { id: "second", amount: 100, occurredAt: "2025-02-01T00:00:00Z" },
+          { id: "third", amount: 100, occurredAt: "2025-03-01T00:00:00Z" },
+        ],
+      })
+    );
+
+    expect(result.getByText("90 / 100")).toBeTruthy();
+  });
+
+  it("deducts a separately identified gift balance before choosing a batch", async () => {
+    stubQueries(
+      makeBalanceResult({
+        balanceInfos: [
+          {
+            currency: "CNY",
+            available: "180",
+            total: null,
+            toppedUp: "150",
+            granted: "30",
+            used: null,
+            frozen: null,
+          },
+        ],
+      })
+    );
+    const { result } = renderCard(
+      makeSubscription({
+        balance: 90,
+        topUps: [
+          { id: "first", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+          { id: "second", amount: 100, occurredAt: "2025-02-01T00:00:00Z" },
+          { id: "third", amount: 100, occurredAt: "2025-03-01T00:00:00Z" },
+        ],
+      })
+    );
+    await waitFor(() => expect(result.getByText("150 / 200")).toBeTruthy());
+  });
+
+  it("uses total available balance when gift balance is not identified", async () => {
+    stubQueries(
+      makeBalanceResult({
+        balanceInfos: [
+          {
+            currency: "CNY",
+            available: "150",
+            total: null,
+            toppedUp: null,
+            granted: null,
+            used: null,
+            frozen: null,
+          },
+        ],
+      })
+    );
+    const { result } = renderCard(
+      makeSubscription({
+        balance: 90,
+        topUps: [
+          { id: "first", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+          { id: "second", amount: 100, occurredAt: "2025-02-01T00:00:00Z" },
+          { id: "third", amount: 100, occurredAt: "2025-03-01T00:00:00Z" },
+        ],
+      })
+    );
+    await waitFor(() => expect(result.getByText("150 / 200")).toBeTruthy());
+  });
+
+  it("shows the latest batch at zero balance and hides progress without records", () => {
+    const zero = renderCard(
+      makeSubscription({
+        provider: "anthropic",
+        balance: 0,
+        hasCredentials: false,
+        topUps: [
+          { id: "first", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+          { id: "latest", amount: 75, occurredAt: "2025-02-01T00:00:00Z" },
+        ],
+      })
+    );
+    expect(zero.result.getByText("0 / 75")).toBeTruthy();
+
+    const empty = renderCard(
+      makeSubscription({
+        provider: "anthropic",
+        balance: 50,
+        hasCredentials: false,
+        topUps: [],
+      })
+    );
+    expect(empty.result.queryByRole("progressbar")).toBeNull();
   });
 
   it("uses the filled balance against 充值金额 when no query fires", () => {
@@ -548,6 +667,7 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
         price: 200,
         balance: 50,
         hasCredentials: false,
+        topUps: [{ id: "initial", amount: 200, occurredAt: "2025-01-01T00:00:00Z" }],
       })
     );
 
@@ -576,7 +696,12 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
     );
 
     const { result } = renderCard(
-      makeSubscription({ price: 100, balance: 90, balanceCurrency: "CNY" })
+      makeSubscription({
+        price: 100,
+        balance: 90,
+        balanceCurrency: "CNY",
+        topUps: [{ id: "initial", amount: 100, occurredAt: "2025-01-01T00:00:00Z" }],
+      })
     );
 
     await waitFor(
@@ -592,15 +717,33 @@ describe("SubscriptionCard one-time额度 progress bar (detail band)", () => {
     const { result } = renderCard(
       makeSubscription({
         provider: "anthropic",
-        price: 100,
-        balance: 130,
+        price: 200,
+        balance: 250,
         hasCredentials: false,
+        topUps: [
+          { id: "first", amount: 100, occurredAt: "2025-01-01T00:00:00Z" },
+          { id: "second", amount: 100, occurredAt: "2025-02-01T00:00:00Z" },
+        ],
       })
     );
 
     expect(result.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "100"
     );
+  });
+
+  it("hides progress when the subscription response has no recharge records", () => {
+    const subscription = makeSubscription({
+      provider: "anthropic",
+      price: 100,
+      balance: 50,
+      hasCredentials: false,
+    });
+    delete subscription.topUps;
+
+    const { result } = renderCard(subscription);
+
+    expect(result.queryByRole("progressbar")).toBeNull();
   });
 
   it("hides the bar and the detail band when neither a query nor a filled balance exists", () => {

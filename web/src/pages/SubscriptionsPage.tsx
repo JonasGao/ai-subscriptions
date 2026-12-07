@@ -23,6 +23,9 @@ import {
   fetchProviders,
   fetchSubscriptions,
   fetchTags,
+  createTopUp,
+  updateTopUp,
+  deleteTopUp,
   reorderSubscriptions,
   toggleScheduleExhausted,
   updateSubscription,
@@ -33,6 +36,7 @@ import type {
   SubscriptionFormData,
   SubscriptionStatus,
   Tag,
+  TopUpChange,
 } from "../subscriptions/types";
 
 const SELECTED_CATEGORY_KEY = "selectedCategory";
@@ -266,6 +270,35 @@ export const SubscriptionsPage: Component = () => {
     );
   };
 
+  const handleTopUpChange = async (
+    subscriptionId: string,
+    change: TopUpChange
+  ): Promise<Subscription> => {
+    let updated: Subscription;
+    switch (change.operation) {
+      case "create":
+        updated = await createTopUp(
+          subscriptionId,
+          change.amount,
+          change.occurredAt
+        );
+        break;
+      case "update":
+        updated = await updateTopUp(
+          subscriptionId,
+          change.topUpId,
+          change.amount,
+          change.occurredAt
+        );
+        break;
+      case "delete":
+        updated = await deleteTopUp(subscriptionId, change.topUpId);
+        break;
+    }
+    handleSubscriptionUpdate(updated);
+    return updated;
+  };
+
   // Balance query writes the new amount back server-side (ADR-0016); merge it
   // into the list so the card and stats reflect the change without a refresh.
   const handleBalanceUpdate = (
@@ -461,6 +494,9 @@ export const SubscriptionsPage: Component = () => {
                         onStatusChange={handleStatusChange}
                         onBalanceUpdate={handleBalanceUpdate}
                         onSubscriptionUpdate={handleSubscriptionUpdate}
+                        onTopUpChange={(change) =>
+                          handleTopUpChange(subscription.id, change)
+                        }
                         onScheduleToggle={handleScheduleToggle}
                       />
                     )}

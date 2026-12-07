@@ -4,6 +4,7 @@ import type {
   Subscription,
   SubscriptionStatus,
   Tag,
+  TopUpChange,
 } from "../subscriptions/types";
 import { resolveStatus } from "../subscriptions/status";
 import { createSubscriptionQuery } from "../subscriptions/query";
@@ -16,6 +17,7 @@ import { getAmountPercent } from "../subscriptions/usage";
 import {
   BalanceInfoRows,
   oneTimeBalance,
+  oneTimeProgress,
   QuotaProgress,
   UsageWarnings,
   UsageWindows,
@@ -39,6 +41,7 @@ interface SubscriptionCardProps {
   onStatusChange: (id: string, status: "active" | "paused") => void;
   onBalanceUpdate?: (id: string, balance: number, currency: string) => void;
   onSubscriptionUpdate?: (subscription: Subscription) => void;
+  onTopUpChange?: (change: TopUpChange) => Promise<Subscription>;
   /** Manual schedule exhaustion switch (ADR-0007); omitted disables the grid. */
   onScheduleToggle?: (
     subscriptionId: string,
@@ -89,6 +92,34 @@ function priceLabel(subscription: Subscription): string {
     : `${amount}/月`;
 }
 
+function formatTopUpTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function toLocalDateTimeInput(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const localDate = new Date(
+    date.getTime() - date.getTimezoneOffset() * 60_000
+  );
+  return localDate.toISOString().slice(0, 16);
+}
+
+function fromLocalDateTimeInput(value: string): string {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+}
+
 function cycleLabel(subscription: Subscription): string {
   if (subscription.subscriptionType === "one-time") return "一次性";
   return subscription.billingCycle === "yearly" ? "年付" : "月付";
@@ -106,6 +137,12 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
   const [deleteOpen, setDeleteOpen] = createSignal(false);
   const [deleteStep, setDeleteStep] = createSignal<1 | 2>(1);
   const [modelsOpen, setModelsOpen] = createSignal(false);
+  const [topUpOpen, setTopUpOpen] = createSignal(false);
+  const [editingTopUp, setEditingTopUp] = createSignal<string | undefined>();
+  const [topUpAmount, setTopUpAmount] = createSignal("");
+  const [topUpDate, setTopUpDate] = createSignal("");
+  const [topUpError, setTopUpError] = createSignal<string | null>(null);
+  const [topUpSuccess, setTopUpSuccess] = createSignal<string | null>(null);
   const sortable = useSortableRow(props.subscription.id);
   const now = createNow();
 
@@ -113,6 +150,11 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     (props.subscription.tagIds ?? [])
       .map((tagId) => (props.tags ?? []).find((tag) => tag.id === tagId))
       .filter((tag): tag is Tag => Boolean(tag));
+
+  const topUps = () =>
+    [...(props.subscription.topUps ?? [])].sort((a, b) =>
+      a.occurredAt.localeCompare(b.occurredAt)
+    );
 
   const isRecurring = () => props.subscription.subscriptionType === "recurring";
   const canToggleStatus = () =>
@@ -177,9 +219,11 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     );
 
   // 一次性订阅的额度进度：当前值取实时查询到的可用额度，没查过就用台账里
-  // 填写的余额；总值就是充值金额（price）。当前值超过总值按 100% 计。
-  const quotaCurrent = () => balanceLabel().amount;
-  const quotaTotal = () => props.subscription.price;
+  // 填写的余额；总值从当前 FIFO 充值批次起算。当前值超过总值按 100% 计。
+  const quotaProgress = () =>
+    oneTimeProgress(props.subscription, query.balance(), balanceLabel().amount);
+  const quotaCurrent = () => quotaProgress().current;
+  const quotaTotal = () => quotaProgress().total;
   const hasQuotaProgress = () =>
     !isRecurring() && getAmountPercent(quotaCurrent(), quotaTotal()) !== null;
 
@@ -199,6 +243,69 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     );
   };
 
+  const openTopUp = (entry?: {
+    id: string;
+    amount: number;
+    occurredAt: string;
+  }) => {
+    setEditingTopUp(entry?.id);
+    setTopUpAmount(entry ? String(entry.amount) : "");
+    setTopUpDate(
+      toLocalDateTimeInput(entry?.occurredAt ?? new Date().toISOString())
+    );
+    setTopUpError(null);
+    setTopUpSuccess(null);
+    setTopUpOpen(true);
+  };
+
+  const saveTopUp = async (event: SubmitEvent) => {
+    event.preventDefault();
+    setTopUpSuccess(null);
+    setTopUpError(null);
+    const amount = Number(topUpAmount());
+    const occurredAt = fromLocalDateTimeInput(topUpDate());
+    if (!Number.isFinite(amount) || amount < 0 || !occurredAt) {
+      setTopUpError("请输入有效的充值金额和时间");
+      return;
+    }
+    try {
+      const topUpId = editingTopUp();
+      const change: TopUpChange = topUpId
+        ? { operation: "update", topUpId, amount, occurredAt }
+        : { operation: "create", amount, occurredAt };
+      const updated = await props.onTopUpChange?.(change);
+      if (updated) {
+        if (change.operation === "create") {
+          query.addTopUpToBalance(change.amount);
+        }
+        props.onSubscriptionUpdate?.(updated);
+      }
+      setTopUpOpen(false);
+      setTopUpSuccess("充值记录已保存");
+    } catch (error) {
+      setTopUpError(
+        error instanceof Error ? error.message : "保存充值记录失败"
+      );
+    }
+  };
+
+  const removeTopUp = async (id: string) => {
+    setTopUpSuccess(null);
+    setTopUpError(null);
+    try {
+      const updated = await props.onTopUpChange?.({
+        operation: "delete",
+        topUpId: id,
+      });
+      if (updated) props.onSubscriptionUpdate?.(updated);
+      setTopUpSuccess("充值记录已删除");
+    } catch (error) {
+      setTopUpError(
+        error instanceof Error ? error.message : "删除充值记录失败"
+      );
+    }
+  };
+
   const showsResetGrid = () =>
     Boolean(props.onScheduleToggle) &&
     isRecurring() &&
@@ -210,7 +317,9 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     Boolean(query.balance()) ||
     Boolean(query.usage()) ||
     Boolean(query.error()) ||
-    Boolean(props.subscription.notes);
+    Boolean(topUpSuccess()) ||
+    Boolean(props.subscription.notes) ||
+    (!isRecurring() && topUps().length > 0);
 
   return (
     <article
@@ -257,7 +366,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       </div>
 
       <div class="cell cell-amount" role="cell">
-        <span class="cell-label">{isRecurring() ? "价格" : "充值金额"}</span>
+        <span class="cell-label">{isRecurring() ? "价格" : "累计充值"}</span>
         <span class="cell-amount-value">{priceLabel(props.subscription)}</span>
         <Show when={!isRecurring()}>
           <span class="cell-balance">
@@ -356,10 +465,52 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
         >
           删除
         </button>
+        <Show when={!isRecurring() && props.onTopUpChange}>
+          <button
+            type="button"
+            onClick={() => openTopUp()}
+            title="追加充值"
+          >
+            追加充值
+          </button>
+        </Show>
       </div>
 
       <Show when={hasDetails()}>
         <div class="subscription-card-details" role="cell" aria-colspan="5">
+          <Show when={!isRecurring() && topUps().length > 0}>
+            <section class="top-up-history" aria-label="充值记录">
+              <h4>充值记录</h4>
+              <ul>
+                <For each={topUps()}>
+                  {(entry) => (
+                    <li>
+                      <span>¥{entry.amount.toFixed(2)}</span>
+                      <time dateTime={entry.occurredAt}>
+                        {formatTopUpTime(entry.occurredAt)}
+                      </time>
+                      <button type="button" onClick={() => openTopUp(entry)}>
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        class="danger"
+                        onClick={() => removeTopUp(entry.id)}
+                      >
+                        删除
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={topUpError()}>
+                <p role="alert">{topUpError()}</p>
+              </Show>
+            </section>
+          </Show>
+          <Show when={topUpSuccess()}>
+            <p role="status">{topUpSuccess()}</p>
+          </Show>
           <Show when={showsResetGrid()}>
             <ResetScheduleGrid
               schedules={props.subscription.resetSchedules ?? []}
@@ -395,6 +546,49 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
               <p>{props.subscription.notes}</p>
             </div>
           </Show>
+        </div>
+      </Show>
+
+      <Show when={topUpOpen()}>
+        <div class="dialog-backdrop">
+          <div class="dialog" role="dialog" aria-modal="true">
+            <h2>{editingTopUp() ? "编辑充值记录" : "追加充值"}</h2>
+            <form onSubmit={saveTopUp}>
+              <label>
+                充值金额
+                <input
+                  aria-label="充值金额"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={topUpAmount()}
+                  onInput={(event) => setTopUpAmount(event.currentTarget.value)}
+                />
+              </label>
+              <label>
+                发生时间
+                <input
+                  aria-label="发生时间"
+                  type="datetime-local"
+                  value={topUpDate()}
+                  onInput={(event) => setTopUpDate(event.currentTarget.value)}
+                />
+              </label>
+              <Show when={topUpError()}>
+                <p role="alert">{topUpError()}</p>
+              </Show>
+              <div class="form-actions">
+                <button
+                  type="button"
+                  class="ghost"
+                  onClick={() => setTopUpOpen(false)}
+                >
+                  取消
+                </button>
+                <button type="submit">保存</button>
+              </div>
+            </form>
+          </div>
         </div>
       </Show>
 
