@@ -111,6 +111,12 @@ describe("查询驱动的重置计划校准", () => {
 
     renderAt("/subscriptions");
 
+    const usage = await screen.findByRole("progressbar", {
+      name: "每月已用额度",
+    });
+    expect(usage.closest(".cell-quota")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: /四轨/ })).toBeNull();
+
     // The card renders the calibrated schedule from the list replacement.
     expect(await screen.findByText("每月15日")).toBeTruthy();
 

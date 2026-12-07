@@ -84,7 +84,7 @@ describe("SubscriptionCard auto-exhaust on usage query", () => {
 
   // Verbatim port of the old test name. The final parity pass restored the
   // percent label and progress bar to the old stack's toFixed(1) rendering.
-  it("renders the usage percentage below the progress bar", async () => {
+  it("labels the quota progress with the used percentage", async () => {
     fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () =>
@@ -110,7 +110,7 @@ describe("SubscriptionCard auto-exhaust on usage query", () => {
     ));
 
     // Old-stack rendering: one decimal place.
-    const percentElement = await findByText("50.0%");
+    const percentElement = await findByText("已用 50.0%");
     expect(percentElement).toBeTruthy();
   });
 

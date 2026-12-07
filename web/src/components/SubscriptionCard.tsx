@@ -337,6 +337,12 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     const balance = query.balance();
     return balance && hasBalanceDetails(balance) ? balance : null;
   };
+  const usageWindows = () => {
+    const usage = query.usage();
+    return usage && (usage.fiveHour || usage.weekly || usage.monthly)
+      ? usage
+      : null;
+  };
   const warnings = () => query.usage()?.warnings;
 
   const hasDetails = () =>
@@ -448,8 +454,18 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
         <Show when={hasQuotaProgress()}>
           <QuotaProgress current={quotaCurrent()} total={quotaTotal()} />
         </Show>
-        <Show when={query.usage()}>
+        <Show when={usageWindows()}>
           {(usage) => <UsageWindows usage={usage()} />}
+        </Show>
+        <Show
+          when={
+            !hasQuotaProgress() &&
+            !usageWindows() &&
+            !query.loading() &&
+            !query.error()
+          }
+        >
+          <p class="quota-feedback">暂无额度进度</p>
         </Show>
         <Show when={query.loading()}>
           <p class="quota-feedback" role="status">

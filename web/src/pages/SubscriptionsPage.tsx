@@ -487,6 +487,15 @@ export const SubscriptionsPage: Component = () => {
                 {allDetailsExpanded() ? "收起全部详情" : "展开全部详情"}
               </button>
             </Show>
+            <Show when={visibleSubscriptions().length > 0}>
+              <details class="quota-help">
+                <summary>额度怎么看</summary>
+                <p>
+                  以 OpenCode Go 为例，每月已用 93%，表示这期月额度还剩
+                  7%。展开详情可查看下次重置时间。
+                </p>
+              </details>
+            </Show>
           </section>
 
           <Show

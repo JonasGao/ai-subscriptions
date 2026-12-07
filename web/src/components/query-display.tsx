@@ -145,8 +145,7 @@ const USAGE_LABELS: {
 ];
 
 /**
- * QuotaProgress renders the one-time top-up额度 row inside the card's detail
- * band, alongside the recurring usage windows. It uses the same usage-block /
+ * QuotaProgress renders the one-time balance in the quota column. It uses the same usage-block /
  * usage-row / progress-bar structure so a one-time balance reads like any other
  *额度 window: a label, a "current / total" reading, the remaining percentage and
  * a depleting bar. The current value is the live queried available额度, or the
@@ -220,7 +219,7 @@ export const QuotaProgress: Component<{
             <span class="usage-amount">
               {props.current} / {props.total}
             </span>
-            <span class="usage-percent">{percent()!.toFixed(1)}%</span>
+            <span class="usage-percent">剩余 {percent()!.toFixed(1)}%</span>
           </div>
           <div
             class="usage-progress"
@@ -265,7 +264,7 @@ const UsageWindowRow: Component<{ label: string; window: UsageWindow }> = (
           {props.window.used} / {props.window.limit}
         </span>
         <Show when={percent() !== null}>
-          <span class="usage-percent">{percent()!.toFixed(1)}%</span>
+          <span class="usage-percent">已用 {percent()!.toFixed(1)}%</span>
         </Show>
       </div>
       <Show when={tier()}>
@@ -273,6 +272,7 @@ const UsageWindowRow: Component<{ label: string; window: UsageWindow }> = (
           <div
             class="usage-progress"
             role="progressbar"
+            aria-label={`${props.label}已用额度`}
             aria-valuemin="0"
             aria-valuemax="100"
             aria-valuenow={rounded()}

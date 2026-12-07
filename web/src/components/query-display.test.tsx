@@ -23,7 +23,7 @@ function makeWindow(overrides: Partial<UsageWindow> = {}): UsageWindow {
   };
 }
 
-describe("QuotaProgress (one-time额度 row for the detail band)", () => {
+describe("QuotaProgress", () => {
   afterEach(cleanup);
 
   it("renders a labeled usage row and a progressbar with the remaining share", () => {
@@ -32,7 +32,7 @@ describe("QuotaProgress (one-time额度 row for the detail band)", () => {
     expect(result.getByText("额度余额")).toBeTruthy();
     expect(result.getByText("25 / 100")).toBeTruthy();
     expect(result.container.querySelector(".usage-percent")!.textContent).toBe(
-      "25.0%"
+      "剩余 25.0%"
     );
     const bar = result.getByRole("progressbar", { name: "额度余额" });
     expect(bar.getAttribute("aria-valuenow")).toBe("25");
@@ -131,7 +131,7 @@ describe("UsageWindows", () => {
     ));
 
     expect(result.container.querySelector(".usage-percent")!.textContent).toBe(
-      "33.3%"
+      "已用 33.3%"
     );
   });
 
