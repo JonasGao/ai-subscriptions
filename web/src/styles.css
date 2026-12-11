@@ -3276,9 +3276,14 @@ button {
   gap: 4px;
 }
 .cell-quota {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.quota-progress-grid {
+  /* Keep feedback outside auto-fit so unused progress columns can collapse. */
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.25rem), 1fr));
-  align-content: start;
   gap: 0.5rem 0.75rem;
 }
 .cell-quota .usage-row {
@@ -3299,7 +3304,6 @@ button {
 }
 .quota-feedback,
 .cell-quota .subscription-card-query-error {
-  grid-column: 1 / -1;
   margin: 0;
   font-size: 0.75rem;
 }

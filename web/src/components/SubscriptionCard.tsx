@@ -487,21 +487,22 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       </div>
 
       <div class="cell cell-quota" role="cell">
-        <Show when={hasQuotaProgress()}>
-          <QuotaProgress current={quotaCurrent()} total={quotaTotal()} />
-        </Show>
-        <Show when={usageWindows()}>
-          {(usage) => <UsageWindows usage={usage()} />}
-        </Show>
         <Show
-          when={
-            !hasQuotaProgress() &&
-            !usageWindows() &&
-            !query.loading() &&
-            !query.error()
+          when={hasQuotaProgress() || usageWindows()}
+          fallback={
+            <Show when={!query.loading() && !query.error()}>
+              <p class="quota-feedback">暂无额度进度</p>
+            </Show>
           }
         >
-          <p class="quota-feedback">暂无额度进度</p>
+          <div class="quota-progress-grid">
+            <Show when={hasQuotaProgress()}>
+              <QuotaProgress current={quotaCurrent()} total={quotaTotal()} />
+            </Show>
+            <Show when={usageWindows()}>
+              {(usage) => <UsageWindows usage={usage()} />}
+            </Show>
+          </div>
         </Show>
         <Show when={query.loading()}>
           <p class="quota-feedback" role="status">
