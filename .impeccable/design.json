@@ -363,9 +363,9 @@
       "name": "Timetable Axis",
       "kind": "custom",
       "refersTo": "sheet-row",
-      "description": "签名组件：四轨共轴，填充=已过周期比例，刻口=周期终点。",
-      "html": "<div class=\"ds-axis-wrap\"><div class=\"ds-axis-title\">下次重置 / 周期视图</div><div class=\"ds-track\"><span>账单</span><i class=\"ds-rail-b\"><b style=\"width:62%\"></b></i></div><div class=\"ds-track\"><span>5h</span><i class=\"ds-rail-b\"><b style=\"width:84%;background:#C2452D\"></b><u style=\"left:84%\"></u></i></div><div class=\"ds-track\"><span>周</span><i class=\"ds-rail-b\"><b style=\"width:41%;background:#2E6E73\"></b></i></div><div class=\"ds-track\"><span>月</span><i class=\"ds-rail-b\"><b style=\"width:22%;background:#D9A441\"></b></i></div><p class=\"ds-when\">2026-11-08 09:00 · 剩余 2天17时</p></div>",
-      "css": ".ds-axis-wrap{padding:10px 12px;border-left:1px solid #C9C7BC;background:transparent}.ds-axis-title{font:700 .68rem system-ui,sans-serif;color:#5D6A70;margin-bottom:7px}.ds-track{display:flex;align-items:center;gap:6px;margin-bottom:4px}.ds-track>span{width:26px;flex-shrink:0;font-size:.64rem;color:#5D6A70}.ds-rail-b{position:relative;flex:1;height:6px;border:1px solid #C9C7BC;background:repeating-linear-gradient(90deg,transparent 0,transparent calc(14.285% - 1px),#C9C7BC calc(14.285% - 1px),#C9C7BC 14.285%),#E4E2D9}.ds-rail-b>b{position:absolute;left:0;top:0;bottom:0;background:#1B2A33}.ds-rail-b>u{position:absolute;top:-3px;width:2px;height:12px;background:#B23A24}.ds-when{margin:8px 0 0;font:400 .68rem ui-monospace,monospace;font-variant-numeric:tabular-nums;color:#1B2A33}"
+      "description": "每行列出事项、倒计时、本地时间和额度状态，日期刻口共用 30 天轴。",
+      "html": "<div class=\"ds-axis\"><div class=\"ds-line ds-head\"><span>事项</span><span>下次时间（本地）</span><span>未来 30 天</span><span>额度状态</span></div><div class=\"ds-line\"><strong>5 小时重置<small class=\"ds-next\">最先发生</small></strong><span><b>还剩 4小时54分钟</b><time>2026-12-11 15:48</time></span><i class=\"ds-time\" aria-hidden=\"true\" style=\"--point:.68%\"></i><button type=\"button\">可用</button></div><div class=\"ds-line\"><strong>每周二重置</strong><span><b>还剩 4天28分钟</b><time>2026-12-15 11:22</time></span><i class=\"ds-time\" aria-hidden=\"true\" style=\"--point:13.4%\"></i><button type=\"button\">可用</button></div><div class=\"ds-line\"><strong>账单续费</strong><span><b>还剩 186 天</b><time>2027-06-15</time></span><small>30 天以后</small><span>—</span></div></div>",
+      "css": ".ds-axis{background:#FBFAF4;color:#1B2A33;border-top:1px solid #C9C7BC;font:.8rem/1.45 system-ui,sans-serif}.ds-line{display:grid;grid-template-columns:minmax(6rem,1fr) minmax(8rem,1fr) minmax(2rem,2fr) 4rem;gap:.75rem;align-items:center;padding:.4rem .6rem;border-bottom:1px solid #C9C7BC}.ds-head{color:#5D6A70;font-size:.72rem}.ds-line:nth-child(odd){background:#E9E9E4}.ds-line time,.ds-line small{display:block;color:#5D6A70;font-size:.72rem}.ds-line time{font-family:ui-monospace,monospace}.ds-line .ds-next{color:#B23A24}.ds-time{position:relative;border-top:1px solid #C9C7BC}.ds-time::after{content:\"\";position:absolute;left:var(--point);top:-.375rem;width:4px;height:.75rem;background:#1B2A33}.ds-line:has(.ds-next) .ds-time::after{background:#C2452D}.ds-line button{background:transparent;border:1px solid #8a9297;color:inherit;font:inherit;padding:.25rem}"
     },
     {
       "name": "Sheet Row",
@@ -402,7 +402,7 @@
   ],
   "narrative": {
     "northStar": "时刻表栏律 / Timetable Column Rhythm",
-    "overview": "这是一张被认真排过的班次表，不是一个后台。整宽深墨蓝页头压住纸白地面，1px 实线把屏切成栏与行；账单周期与 5 小时 / 周 / 月三种额度重置被压到同一条 30 天时间轴上，四条轨道对齐，朱红刻口标出即将发生的那一次。世界只贡献四件事——字、色、密度和一个签名动作；布局、导航与控件全部是标准 web 组件。\n\n气质是清楚、密、可信。信息密度高：小字号、紧行距、等宽数字、交替行底，但每条信息都在它该在的栏里。没有圆角、没有渐变、没有玻璃、没有装饰插画；层级靠栏线、字重与色轨，不靠阴影。签名动作是一条真实数据驱动的四轨共轴。\n\n明确排除且已写进实现禁令：仪表盘大屏、渐变与玻璃拟态、装饰性插画、拟物化、踢眉、字距撑开的大写小标签、Unicode 字形充当图标、卡片网格加统计数字加筛选条这一类别默认，以及它可预测的反面。",
+    "overview": "这是一张被认真排过的班次表，不是一个后台。整宽深墨蓝页头压住纸白地面，1px 实线把屏切成栏与行；账单续费与 5 小时 / 周 / 月三种额度重置共用一条 30 天时间轴，对齐已配置的事项，朱红刻口标出最先发生的下一项。世界只贡献四件事——字、色、密度和一个签名动作；布局、导航与控件全部是标准 web 组件。\n\n气质是清楚、密、可信。信息密度高：小字号、紧行距、等宽数字、交替行底，但每条信息都在它该在的栏里。没有圆角、没有渐变、没有玻璃、没有装饰插画；层级靠栏线、字重与色轨，不靠阴影。每行直接给出事项、倒计时和本地时间，刻口只表示日期。\n\n明确排除且已写进实现禁令：仪表盘大屏、渐变与玻璃拟态、装饰性插画、拟物化、踢眉、字距撑开的大写小标签、Unicode 字形充当图标、卡片网格加统计数字加筛选条这一类别默认，以及它可预测的反面。",
     "keyCharacteristics": [
       "整宽墨蓝页头与墨蓝按钮；纸白地、表格白面、1px 实线栏线、全直角。",
       "朱红只标 imminent 与告警；青、琥珀是数据轨色；语义色在深色模式有独立高对比值。",
@@ -459,7 +459,7 @@
     ],
     "dos": [
       "Do 用 var(--tt-*) 世界层变量生成壳、栏线与数据轨色，并用 --signal 承担所有文字级告警（≥4.5:1）。",
-      "Do 让七列表头、真实日期刻度与四轨轴始终一起出现；四轨值必须来自真实订阅数据。",
+      "Do 在续费与额度重置区把倒计时、本地时间与真实日期刻度放在同一张表中。",
       "Do 保持全直角、1px 实线、交替行底与系统字体；金额与时刻一律等宽数字。",
       "Do 保留原生 select / radio / div role=\"dialog\" 与手写内联 SVG。",
       "Do 让浅色 / 深色共用同一结构，只切主题变量；为语义色使用深色独立值。"

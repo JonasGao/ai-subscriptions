@@ -1533,56 +1533,6 @@ body {
   font-size: 0.78rem;
 }
 
-.reset-schedule-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  padding-top: 0.4rem;
-  border-top: 1px solid color-mix(in srgb, var(--fg) 26%, transparent);
-}
-
-.reset-schedule-grid-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.reset-schedule-grid-row {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 5.5rem 1fr auto;
-  gap: 0.4rem;
-  font-size: 0.78rem;
-}
-
-.reset-schedule-grid-type {
-  font-weight: 600;
-}
-
-.reset-schedule-grid-row button {
-  min-height: 24px;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid color-mix(in srgb, var(--fg) 36%, transparent);
-  border-radius: 0;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: 0.72rem;
-  cursor: pointer;
-}
-
-.reset-schedule-grid-row button.reset-schedule-exhausted {
-  border-color: var(--tt-signal);
-  /* Solid tint (not translucent): keeps the signal text ≥4.5:1 on the row. */
-  background: color-mix(in srgb, var(--tt-signal) 10%, var(--tt-sheet));
-  color: var(--tt-signal);
-}
-/* Dark: any signal tint closes on the signal foreground, so the border alone
-   carries the state on an unclouded sheet. */
-:root.dark .reset-schedule-grid-row button.reset-schedule-exhausted {
-  background: var(--tt-sheet);
-}
-
 /* ---------- priority scenes & tools (#35) ---------- */
 
 .text-red-500 {
@@ -3430,20 +3380,6 @@ button {
   gap: 4px;
 }
 
-/* Inside the band, reset schedules and notes read as ruled rows, not boxed
-   cards: the band's own rule replaces their frames. */
-.subscription-card-details .reset-schedule-grid {
-  gap: 2px;
-  max-inline-size: 32rem;
-  padding-top: 0;
-  border-top: 0;
-}
-.subscription-card-details .reset-schedule-grid-body {
-  gap: 2px;
-}
-.subscription-card-details .reset-schedule-grid-row {
-  font-size: 0.72rem;
-}
 .subscription-card-details .subscription-card-notes {
   font-size: 0.78rem;
 }
@@ -3786,8 +3722,7 @@ button {
   .subscription-actions-panel:not([hidden]) {
     inset-inline: 0 auto;
   }
-  .cell-actions button,
-  .reset-schedule-grid-row button {
+  .cell-actions button {
     min-height: 44px;
   }
   .stats-cards {
@@ -3795,77 +3730,186 @@ button {
   }
 }
 
-/* The date ticks and rails share the width of each expanded timetable. */
+/* One timetable: readable times first, date scale as a comparison aid. */
 .timetable-axis {
+  container: reset-timetable / inline-size;
+  background: var(--tt-sheet);
+  border-block-start: 1px solid var(--tt-rule);
+}
+.timetable-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.timetable-line {
   display: grid;
-  gap: 0.25rem;
+  grid-template-columns: minmax(7.5rem, 1fr) minmax(9rem, 1fr) 3fr 4.5rem;
+  grid-template-areas: "event when lane quota";
+  column-gap: 1rem;
+  padding-inline: 0.625rem;
+  border-block-end: 1px solid var(--tt-rule);
 }
-.timetable-tracks {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.timetable-head {
+  align-items: end;
+  padding-block: 0.375rem;
+  background: color-mix(in srgb, var(--tt-rule) 15%, var(--tt-sheet));
+  color: var(--muted);
+  font-size: 0.72rem;
 }
-.timetable-row {
-  display: flex;
+.timetable-entry {
+  align-items: center;
+  padding-block: 0.375rem;
+  font-size: 0.8rem;
+  line-height: 1.45;
 }
-.timetable-rail {
+.timetable-entry:nth-child(even) {
+  background: color-mix(in srgb, var(--tt-ink) 8%, var(--tt-sheet));
+}
+.timetable-event {
+  grid-area: event;
+}
+.timetable-readout {
+  grid-area: when;
+}
+.timetable-entry .timetable-event,
+.timetable-entry .timetable-readout {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.05rem;
+}
+.timetable-entry .timetable-event {
+  font-weight: 600;
+}
+.timetable-next-label {
+  color: var(--tt-signal);
+  font-size: 0.72rem;
+}
+.timetable-countdown {
+  color: var(--timetable-countdown-light, var(--fg));
+  font-weight: 650;
+}
+:root.dark .timetable-countdown {
+  color: var(--timetable-countdown-dark, var(--fg));
+}
+.timetable-date {
+  color: var(--muted);
+  font-family: var(--tt-mono);
+  font-size: 0.72rem;
+}
+.timetable-state {
+  grid-area: quota;
+  justify-self: end;
+  text-align: center;
+  color: var(--muted);
+}
+.timetable-toggle {
+  min-block-size: 1.75rem;
+  min-inline-size: 3.25rem;
+  padding: 0 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--fg) 42%, var(--tt-sheet));
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.timetable-toggle.timetable-exhausted {
+  border-color: var(--tt-signal);
+  color: var(--tt-signal);
+}
+.timetable-toggle:hover {
+  background: color-mix(in srgb, var(--tt-rule) 18%, var(--tt-sheet));
+}
+.timetable-toggle:active {
+  background: color-mix(in srgb, var(--tt-rule) 32%, var(--tt-sheet));
+}
+.timetable-lane {
+  grid-area: lane;
+  min-inline-size: 0;
+}
+.timetable-range-note {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.timetable-ticks,
+.timetable-ruler {
   position: relative;
-  flex: 1;
-  height: 7px;
-  background:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0,
-      transparent calc(14.285% - 1px),
-      var(--tt-rule) calc(14.285% - 1px),
-      var(--tt-rule) 14.285%
-    ),
-    color-mix(in srgb, var(--tt-sheet) 82%, var(--tt-ink) 18%);
-  border: 1px solid var(--tt-rule);
+  margin-inline: 0.25rem;
 }
-.timetable-fill {
+.timetable-ticks {
+  block-size: 1.1rem;
+  margin-block-start: 0.15rem;
+  font-variant-numeric: tabular-nums;
+}
+.timetable-tick {
   position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
+  inset-block-start: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
-.timetable-bill {
+.timetable-tick:first-child {
+  transform: none;
+}
+.timetable-tick:last-child {
+  transform: translateX(-100%);
+}
+.timetable-ruler {
+  block-size: 0.875rem;
+}
+.timetable-ruler::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 50%;
+  border-block-start: 1px solid var(--tt-rule);
+}
+.timetable-graduation,
+.timetable-marker {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+}
+.timetable-graduation {
+  inline-size: 1px;
+  block-size: 0.42rem;
+  background: var(--tt-rule);
+}
+.timetable-marker {
+  inline-size: 4px;
+  block-size: 0.75rem;
   background: var(--tt-bill-fill);
 }
-.timetable-fiveHour {
-  background: var(--tt-signal);
+.timetable-next .timetable-marker {
+  inline-size: 6px;
+  block-size: 0.875rem;
+  background: var(--tt-mark);
 }
-.timetable-weekly {
-  background: var(--tt-teal);
+
+@container reset-timetable (max-width: 40rem) {
+  .timetable-line {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr) 3.25rem;
+    grid-template-areas: "event when quota" "lane lane lane";
+    gap: 0.25rem 0.625rem;
+  }
+  .timetable-head {
+    grid-template-areas: "lane lane lane";
+  }
+  .timetable-head > span {
+    display: none;
+  }
+  .timetable-toggle {
+    min-block-size: 44px;
+  }
+  .timetable-entry .timetable-lane:empty {
+    display: none;
+  }
 }
-.timetable-monthly {
-  background: var(--tt-amber);
-}
-.timetable-notch {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 13px;
-  margin-left: -1px;
-  background: var(--tt-signal);
-}
-.timetable-when {
-  margin: 2px 0 0;
-  font-family: var(--tt-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.68rem;
-  color: var(--fg);
-}
-:root.dark .timetable-rail {
-  background:
-    repeating-linear-gradient(
-      90deg,
-      transparent 0,
-      transparent calc(14.285% - 1px),
-      var(--tt-rule) calc(14.285% - 1px),
-      var(--tt-rule) 14.285%
-    ),
-    color-mix(in srgb, var(--tt-sheet) 82%, #000 18%);
+@container reset-timetable (max-width: 25rem) {
+  .timetable-tick:nth-child(even) {
+    display: none;
+  }
 }
 
 .timetable-header {
@@ -3887,45 +3931,6 @@ button {
 .timetable-hcell:last-child {
   border-right: 0;
 }
-.timetable-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  font-size: 0.68rem;
-  color: var(--muted);
-}
-.timetable-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-.tt-chip {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-}
-/* The first and last ticks are edge-pinned inside the timetable. */
-.timetable-ticks {
-  position: relative;
-  height: 14px;
-  font-family: var(--tt-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.68rem;
-  color: var(--muted);
-}
-.timetable-tick {
-  position: absolute;
-  top: 0;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-.timetable-tick.first {
-  transform: none;
-}
-.timetable-tick.last {
-  transform: translateX(-100%);
-}
-
 @media (max-width: 720px) {
   .timetable-header {
     display: none;

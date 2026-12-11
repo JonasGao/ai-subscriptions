@@ -1,217 +1,264 @@
-import { For, Show, type Component } from "solid-js";
-import type { ResetSchedule, ResetScheduleType } from "../subscriptions/types";
+import { createMemo, For, Show, type Component } from "solid-js";
+import { createNow } from "../lib/useNow";
+import type { ResetSchedule } from "../subscriptions/types";
 import {
+  formatRemainingDuration,
   getResetUrgencyColor,
-  isDarkTheme,
+  sortResetSchedules,
   urgencyColorForTheme,
 } from "../subscriptions/reset";
 
-/** Four read-only tracks with a shared 30-day scale. */
 const DAY_MS = 86_400_000;
-
-interface Tick {
-  label: string;
-  left: string;
-  edge: "first" | "last" | "middle";
-}
-
-function ticks(now: number): Tick[] {
-  const start = new Date(now);
-  return Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(start.getTime() + index * 5 * DAY_MS);
-    return {
-      label: `${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`,
-      left: `${((index / 6) * 100).toFixed(3)}%`,
-      edge: index === 0 ? "first" : index === 6 ? "last" : "middle",
-    };
-  });
-}
-
 const AXIS_MS = 30 * DAY_MS;
+const TICKS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
-const PERIOD_MS: Record<ResetScheduleType, number> = {
-  fiveHour: 5 * 60 * 60 * 1000,
-  weekly: 7 * 24 * 60 * 60 * 1000,
-  monthly: 30 * 24 * 60 * 60 * 1000,
-};
+type ScheduleToggle = (scheduleId: string, exhausted: boolean) => void;
 
-const TRACKS: Array<{
-  key: string;
+interface Moment {
+  date: Date;
+  dateOnly: boolean;
+  value: string;
+}
+
+const twoDigits = (value: number) => String(value).padStart(2, "0");
+const monthDay = (date: Date) =>
+  `${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+const calendarDate = (date: Date) => `${date.getFullYear()}-${monthDay(date)}`;
+
+function readMoment(value: string | undefined): Moment | undefined {
+  if (!value) return undefined;
+  // A renewal date from the date input is a calendar day, not UTC midnight.
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const date = new Date(dateOnly ? `${value}T00:00:00` : value);
+  if (!Number.isFinite(+date) || (dateOnly && calendarDate(date) !== value)) {
+    return undefined;
+  }
+  return { date, dateOnly, value };
+}
+
+function scheduleLabel(schedule: ResetSchedule): string {
+  switch (schedule.type) {
+    case "fiveHour":
+      return "5 小时重置";
+    case "weekly": {
+      const day = WEEKDAYS[schedule.dayOfWeek ?? -1];
+      return day ? `每周${day}重置` : "每周重置";
+    }
+    case "monthly":
+      return schedule.dayOfMonth
+        ? `每月 ${schedule.dayOfMonth} 日重置`
+        : "每月重置";
+  }
+}
+
+function countdown(
+  moment: Moment | undefined,
+  now: number,
+  isReset: boolean
+): string {
+  if (!moment) return isReset ? "暂无重置时间" : "暂无续费日期";
+  if (moment.dateOnly) {
+    // Round the difference between local midnights to allow for DST.
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((+moment.date - +today) / DAY_MS);
+    if (days === 0) return isReset ? "今天重置" : "今天续费";
+    if (days > 0) return `还剩 ${days} 天`;
+  }
+  const remaining = +moment.date - now;
+  if (remaining <= 0) return isReset ? "重置时间已过" : "续费日期已过";
+  if (remaining < 60_000) return "不到 1 分钟";
+  return `还剩 ${formatRemainingDuration(remaining)}`;
+}
+
+const tickPosition = (tick: number) => `${(tick / 6) * 100}%`;
+
+interface EntryProps {
   label: string;
-  spoken: string;
-  type: ResetScheduleType | null;
-}> = [
-  { key: "bill", label: "账单", spoken: "账单", type: null },
-  { key: "fiveHour", label: "5h", spoken: "5 小时", type: "fiveHour" },
-  { key: "weekly", label: "周", spoken: "周", type: "weekly" },
-  { key: "monthly", label: "月", spoken: "月", type: "monthly" },
-];
-
-/** Elapsed share (0..1) of one cycle, clamped; null when the data is absent. */
-function elapsedShare(
-  periodMs: number,
-  endsAt: string | null | undefined,
-  now: number
-): number | null {
-  if (!endsAt) return null;
-  const end = new Date(endsAt).getTime();
-  if (!Number.isFinite(end)) return null;
-  const elapsed = periodMs - (end - now);
-  if (!Number.isFinite(elapsed)) return null;
-  return Math.max(0, Math.min(1, elapsed / periodMs));
+  moment?: Moment;
+  schedule?: ResetSchedule;
+  onToggle?: ScheduleToggle;
+  now: number;
+  next: number;
 }
 
-/** Where the cycle ends on the shared 30-day axis (0..1); null when unknown. */
-function axisPosition(
-  endsAt: string | null | undefined,
-  now: number
-): number | null {
-  if (!endsAt) return null;
-  const end = new Date(endsAt).getTime();
-  if (!Number.isFinite(end)) return null;
-  return Math.max(0, Math.min(1, (end - now) / AXIS_MS));
-}
+const TimetableEntry: Component<EntryProps> = (props) => {
+  const remaining = () => (props.moment?.date.getTime() ?? NaN) - props.now;
+  const isNext = () => props.moment?.date.getTime() === props.next;
+  const urgency = () => {
+    const schedule = props.schedule;
+    if (!schedule || schedule.type === "fiveHour" || !(remaining() > 0)) return;
+    return (
+      getResetUrgencyColor(schedule.type, schedule.nextResetTime, props.now) ??
+      undefined
+    );
+  };
+  const quotaStatus = () => (props.schedule?.exhausted ? "已用尽" : "可用");
+  const toggleLabel = () =>
+    props.schedule?.exhausted ? "标为可用" : "标为已用尽";
 
-/** A rail's hover title: the track name plus its date, when known. */
-function railTitle(label: string, endsAt: string | null | undefined): string {
-  return endsAt ? `${label} ${endsAt.slice(0, 10)}` : label;
-}
+  return (
+    <li
+      class="timetable-entry timetable-line"
+      classList={{ "timetable-next": isNext() }}
+    >
+      <div class="timetable-event">
+        <span>{props.label}</span>
+        <Show when={isNext()}>
+          <span class="timetable-next-label">最先发生</span>
+        </Show>
+      </div>
+      <div class="timetable-readout">
+        <span
+          class="timetable-countdown"
+          style={{
+            "--timetable-countdown-light": urgency(),
+            "--timetable-countdown-dark": urgencyColorForTheme(urgency(), true),
+          }}
+        >
+          {countdown(props.moment, props.now, !!props.schedule)}
+        </span>
+        <Show when={props.moment}>
+          {(moment) => (
+            <time class="timetable-date" dateTime={moment().value}>
+              {calendarDate(moment().date)}
+              {moment().dateOnly
+                ? ""
+                : ` ${twoDigits(moment().date.getHours())}:${twoDigits(moment().date.getMinutes())}`}
+            </time>
+          )}
+        </Show>
+      </div>
+      <div class="timetable-state">
+        <Show
+          when={props.schedule}
+          fallback={<span aria-hidden="true">—</span>}
+        >
+          {(schedule) => (
+            <Show when={props.onToggle} fallback={quotaStatus()}>
+              <button
+                type="button"
+                class="timetable-toggle"
+                classList={{ "timetable-exhausted": schedule().exhausted }}
+                aria-label={`${props.label}：${quotaStatus()}，${toggleLabel()}`}
+                title={toggleLabel()}
+                onClick={() =>
+                  props.onToggle?.(schedule().id, !schedule().exhausted)
+                }
+              >
+                {quotaStatus()}
+              </button>
+            </Show>
+          )}
+        </Show>
+      </div>
+      <div class="timetable-lane">
+        <Show
+          when={remaining() > 0 && remaining() <= AXIS_MS}
+          fallback={
+            <Show when={remaining() > AXIS_MS}>
+              <span class="timetable-range-note">30 天以后</span>
+            </Show>
+          }
+        >
+          <div class="timetable-ruler" aria-hidden="true">
+            <For each={TICKS}>
+              {(tick) => (
+                <span
+                  class="timetable-graduation"
+                  style={{ left: tickPosition(tick) }}
+                />
+              )}
+            </For>
+            <span
+              class="timetable-marker"
+              style={{ left: `${(remaining() / AXIS_MS) * 100}%` }}
+            />
+          </div>
+        </Show>
+      </div>
+    </li>
+  );
+};
 
 interface TimetableAxisProps {
   renewalDate?: string;
   resetSchedules?: ResetSchedule[];
-  now: number;
+  onToggle?: ScheduleToggle;
 }
 
+/** One date scale shared by all configured renewal/reset events. */
 export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
-  const schedules = () =>
-    (props.resetSchedules ?? []).filter((schedule) => schedule.enabled);
-
-  /** Nearest future cycle end drives the single terminal readout. */
-  const nextEvent = () => {
-    const candidates: number[] = [];
-    const push = (value: string | null | undefined) => {
-      if (!value) return;
-      const ms = new Date(value).getTime();
-      if (Number.isFinite(ms) && ms > props.now) candidates.push(ms);
-    };
-    push(props.renewalDate);
-    for (const schedule of schedules()) push(schedule.nextResetTime);
-    if (candidates.length === 0) return null;
-    return new Date(Math.min(...candidates));
-  };
-
-  const remaining = () => {
-    const event = nextEvent();
-    if (!event) return "";
-    const ms = event.getTime() - props.now;
-    const days = Math.floor(ms / 86_400_000);
-    const hours = Math.floor((ms % 86_400_000) / 3_600_000);
-    const minutes = Math.floor((ms % 3_600_000) / 60_000);
-    const stamp = `${event.getFullYear()}-${String(event.getMonth() + 1).padStart(2, "0")}-${String(event.getDate()).padStart(2, "0")} ${String(event.getHours()).padStart(2, "0")}:${String(event.getMinutes()).padStart(2, "0")}`;
-    return `${stamp} · 剩余 ${days > 0 ? `${days}天` : ""}${hours}时${minutes}分`;
-  };
-
-  const urgency = () => {
-    const event = nextEvent();
-    const schedule = schedules().find(
-      (item) =>
-        item.type !== "fiveHour" && item.nextResetTime === event?.toISOString()
+  const now = createNow();
+  const schedules = createMemo(() =>
+    sortResetSchedules(props.resetSchedules ?? []).filter(
+      (schedule) => schedule.enabled
+    )
+  );
+  const renewal = createMemo(() => readMoment(props.renewalDate));
+  const next = createMemo(() => {
+    const dates = [
+      renewal(),
+      ...schedules().map((schedule) => readMoment(schedule.nextResetTime)),
+    ];
+    const current = now();
+    return Math.min(
+      ...dates.flatMap((event) =>
+        event && +event.date > current ? [+event.date] : []
+      )
     );
-    if (!schedule || schedule.type === "fiveHour") return undefined;
-    return (
-      urgencyColorForTheme(
-        getResetUrgencyColor(schedule.type, schedule.nextResetTime, props.now),
-        isDarkTheme()
-      ) ?? undefined
-    );
-  };
-
-  /** The rails are an image; one label speaks every track's real data. */
-  const spokenSummary = () =>
-    TRACKS.map((track) => {
-      const endsAt =
-        track.type === null
-          ? props.renewalDate
-          : schedules().find((schedule) => schedule.type === track.type)
-              ?.nextResetTime;
-      return endsAt ? `${track.spoken} ${endsAt.slice(0, 10)}` : null;
-    })
-      .filter(Boolean)
-      .join("；");
+  });
 
   return (
-    <div
-      class="timetable-axis"
-      role="img"
-      aria-label={`四轨 30 天共轴：${spokenSummary() || "暂无班次"}${remaining() ? `；最近一次 ${remaining()}` : ""}`}
-    >
-      <span class="timetable-legend">
-        <For each={TRACKS}>
-          {(item) => (
-            <span class="timetable-legend-item">
-              <span
-                class={`tt-chip timetable-${item.key}`}
-                aria-hidden="true"
-              />
-              {item.label}
-            </span>
-          )}
-        </For>
-      </span>
-      <div class="timetable-ticks" aria-hidden="true">
-        <For each={ticks(props.now)}>
-          {(tick) => (
-            <span
-              class={`timetable-tick ${tick.edge}`}
-              style={{ left: tick.left }}
-            >
-              {tick.label}
-            </span>
-          )}
-        </For>
-      </div>
-      <div class="timetable-tracks">
-        <For each={TRACKS}>
-          {(track) => {
-            const endsAt = () =>
-              track.type === null
-                ? props.renewalDate
-                : schedules().find((schedule) => schedule.type === track.type)
-                    ?.nextResetTime;
-            const share = () =>
-              track.type === null
-                ? elapsedShare(AXIS_MS, props.renewalDate, props.now)
-                : elapsedShare(PERIOD_MS[track.type], endsAt(), props.now);
-            const marker = () => axisPosition(endsAt(), props.now);
-            return (
-              <div class="timetable-row">
-                <div
-                  class="timetable-rail"
-                  title={railTitle(track.label, endsAt())}
+    <div class="timetable-axis">
+      <div class="timetable-head timetable-line" aria-hidden="true">
+        <span class="timetable-event">事项</span>
+        <span class="timetable-readout">下次时间（本地）</span>
+        <span class="timetable-state">额度状态</span>
+        <div class="timetable-lane">
+          <span>未来 30 天</span>
+          <div class="timetable-ticks">
+            <For each={TICKS}>
+              {(tick) => (
+                <span
+                  class="timetable-tick"
+                  style={{ left: tickPosition(tick) }}
                 >
-                  <Show when={share() !== null}>
-                    <div
-                      class={`timetable-fill timetable-${track.key}`}
-                      style={{ width: `${(share()! * 100).toFixed(1)}%` }}
-                    />
-                  </Show>
-                  <Show when={marker() !== null}>
-                    <span
-                      class="timetable-notch"
-                      style={{ left: `${(marker()! * 100).toFixed(1)}%` }}
-                      title={endsAt() ?? undefined}
-                    />
-                  </Show>
-                </div>
-              </div>
+                  {tick === 0
+                    ? "现在"
+                    : monthDay(new Date(now() + tick * 5 * DAY_MS))}
+                </span>
+              )}
+            </For>
+          </div>
+        </div>
+      </div>
+      <ul class="timetable-list" role="list" aria-label="续费与重置时刻表">
+        <For each={schedules()}>
+          {(schedule) => {
+            const moment = createMemo(() => readMoment(schedule.nextResetTime));
+            return (
+              <TimetableEntry
+                label={scheduleLabel(schedule)}
+                moment={moment()}
+                schedule={schedule}
+                onToggle={props.onToggle}
+                now={now()}
+                next={next()}
+              />
             );
           }}
         </For>
-      </div>
-      <p class="timetable-when" style={{ color: urgency() }}>
-        {remaining() ? `最近一次 · ${remaining()}` : "暂无续费或重置时间"}
-      </p>
+        <Show when={props.renewalDate}>
+          <TimetableEntry
+            label="账单续费"
+            moment={renewal()}
+            now={now()}
+            next={next()}
+          />
+        </Show>
+      </ul>
     </div>
   );
 };

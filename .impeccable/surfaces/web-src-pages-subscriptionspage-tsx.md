@@ -31,7 +31,7 @@ Visitor mode: **Operate**. The world lends only type, palette, density and ONE s
 ## Chosen direction & memorable moment
 
 用户指定 **「时刻表栏律」**（有序候选表第 1 项，IMPECCABLE'S PICK），优先于掷骰的指派方向。
-展开「续费与额度重置」后，账单周期与 5h / 周 / 月三种额度重置被压到同一条 30 天时间轴上，四条轨道对齐，朱红刻口标出即将发生的那一次；像读班次一样读「下一次事件」。
+展开「续费与额度重置」后，每个已配置的事项直接显示倒计时和本地时间。账单与 5 小时 / 周 / 月重置仍用同一条 30 天时间轴对照日期，朱红刻口配合「最先发生」标出先后，不再混画各自的周期进度。
 
 ## Unresolved decisions
 

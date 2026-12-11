@@ -99,18 +99,19 @@ describe("订阅列表页", () => {
     )!;
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
     expect(panel).toHaveAttribute("hidden");
-    expect(kimi.queryByRole("img", { name: /四轨/ })).toBeNull();
+    expect(kimi.queryByRole("list", { name: "续费与重置时刻表" })).toBeNull();
     expect(screen.getAllByRole("button", { name: "展开详情" })).toHaveLength(2);
 
     fireEvent.click(disclosure);
-    expect(kimi.getByRole("img", { name: /四轨/ })).toBeTruthy();
+    expect(kimi.getByRole("list", { name: "续费与重置时刻表" })).toBeVisible();
+    expect(kimi.getByText("账单续费")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "展开全部详情" }));
     expect(screen.getAllByRole("button", { name: "收起详情" })).toHaveLength(2);
 
     const search = screen.getByRole("searchbox", { name: "搜索订阅" });
     fireEvent.input(search, { target: { value: "Kimi" } });
     fireEvent.click(screen.getByRole("button", { name: "收起全部详情" }));
-    expect(screen.queryByRole("img", { name: /四轨/ })).toBeNull();
+    expect(screen.queryByRole("list", { name: "续费与重置时刻表" })).toBeNull();
 
     fireEvent.input(search, { target: { value: "" } });
     expect(screen.getAllByRole("button", { name: "收起详情" })).toHaveLength(1);

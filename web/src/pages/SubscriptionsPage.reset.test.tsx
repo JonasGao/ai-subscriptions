@@ -150,7 +150,9 @@ describe("重置计划页内流程", () => {
 
     renderAt("/subscriptions");
     fireEvent.click(await screen.findByRole("button", { name: "展开详情" }));
-    fireEvent.click(screen.getByRole("button", { name: "可用" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "每周四重置：可用，标为已用尽" })
+    );
 
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(
@@ -162,7 +164,11 @@ describe("重置计划页内流程", () => {
       expect(call).toBeTruthy();
       expect(JSON.parse(String(call?.[1]?.body))).toEqual({ exhausted: true });
     });
-    expect(await screen.findByRole("button", { name: "已用尽" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", {
+        name: "每周四重置：已用尽，标为可用",
+      })
+    ).toBeTruthy();
     expect(screen.getByText("额度用尽")).toBeTruthy();
   });
 });

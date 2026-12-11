@@ -32,9 +32,7 @@ import {
   UsageWindows,
 } from "./query-display";
 import { ModelListDialog } from "./ModelListDialog";
-import { ResetScheduleGrid } from "./ResetScheduleGrid";
 import { TimetableAxis } from "./TimetableAxis";
-import { createNow } from "../lib/useNow";
 import { useSortableRow } from "../lib/dnd";
 import { createDialogFocus } from "../lib/dialogFocus";
 import { DragIcon } from "../components/icons.tsx";
@@ -54,7 +52,7 @@ interface SubscriptionCardProps {
   onBalanceUpdate?: (id: string, balance: number, currency: string) => void;
   onSubscriptionUpdate?: (subscription: Subscription) => void;
   onTopUpChange?: (change: TopUpChange) => Promise<Subscription>;
-  /** Manual schedule exhaustion switch (ADR-0007); omitted disables the grid. */
+  /** Manual schedule exhaustion switch (ADR-0007); omitted makes status read-only. */
   onScheduleToggle?: (
     subscriptionId: string,
     scheduleId: string,
@@ -196,7 +194,6 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
   const [topUpError, setTopUpError] = createSignal<string | null>(null);
   const [topUpSuccess, setTopUpSuccess] = createSignal<string | null>(null);
   const sortable = useSortableRow(props.subscription.id);
-  const now = createNow();
 
   const subscriptionTags = () =>
     (props.subscription.tagIds ?? [])
@@ -362,13 +359,10 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     }
   };
 
-  const enabledSchedules = () =>
-    (props.subscription.resetSchedules ?? []).filter(
-      (schedule) => schedule.enabled
-    );
   const showsTimetable = () =>
     isRecurring() &&
-    (Boolean(props.subscription.renewalDate) || enabledSchedules().length > 0);
+    (Boolean(props.subscription.renewalDate) ||
+      props.subscription.resetSchedules?.some((schedule) => schedule.enabled));
   const balanceDetails = () => {
     const balance = query.balance();
     return balance && hasBalanceDetails(balance) ? balance : null;
@@ -639,30 +633,24 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
           id={detailsId}
           hidden={!detailsExpanded()}
         >
-          <Show when={showsTimetable()}>
+          <Show when={detailsExpanded() && showsTimetable()}>
             <section
               class="subscription-reset-details"
               aria-label="续费与额度重置"
             >
               <h4>续费与额度重置</h4>
-              <Show
-                when={props.onScheduleToggle && enabledSchedules().length > 0}
-              >
-                <ResetScheduleGrid
-                  schedules={enabledSchedules()}
-                  onToggle={(scheduleId, exhausted) =>
+              <TimetableAxis
+                renewalDate={props.subscription.renewalDate}
+                resetSchedules={props.subscription.resetSchedules}
+                onToggle={
+                  props.onScheduleToggle &&
+                  ((scheduleId, exhausted) =>
                     props.onScheduleToggle?.(
                       subscriptionId,
                       scheduleId,
                       exhausted
-                    )
-                  }
-                />
-              </Show>
-              <TimetableAxis
-                renewalDate={props.subscription.renewalDate}
-                resetSchedules={enabledSchedules()}
-                now={now()}
+                    ))
+                }
               />
             </section>
           </Show>

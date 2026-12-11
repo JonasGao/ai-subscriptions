@@ -438,7 +438,7 @@ auto-query on mount（9）、quota query cooldown（5）、balance display（4�
 月末 clamp 与 31→28→31 不漂移、时区、五小时锚点不漂移/跳过错过的周期）、
 `server/internal/scheduler/scheduler_test.go`（5 分钟 ticker：不立即触发、失败后继续、取消即停）、
 `server/internal/httpapi/reset_schedule_test.go`（toggle 端点形状、重复类型 400、resetSchedules 非数组 400）、
-`web/src/components/ResetScheduleConfig.test.tsx`、`web/src/components/ResetScheduleGrid.test.tsx`、
+`web/src/components/ResetScheduleConfig.test.tsx`、`web/src/components/TimetableAxis.test.tsx`、
 `web/src/pages/SubscriptionsPage.reset.test.tsx`，均为新栈自有用例，不占旧行。
 
 #27 偏差与说明：

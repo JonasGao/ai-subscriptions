@@ -401,31 +401,25 @@ export function getScheduleTypeLabel(type: string): string {
   }
 }
 
-/**
- * Countdown text ("3天5小时后重置"). `now` is injectable so the caller can drive
- * it from the createNow() signal instead of the wall clock at render time.
- */
+/** A non-negative duration, at minute precision (e.g. "3天5小时"). */
+export function formatRemainingDuration(ms: number): string {
+  const totalMinutes = Math.floor(ms / 60_000);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  return (
+    [days && `${days}天`, hours && `${hours}小时`, minutes && `${minutes}分钟`]
+      .filter(Boolean)
+      .join("") || "0分钟"
+  );
+}
+
+/** Countdown text driven by the caller's clock. */
 export function formatNextResetTime(
   isoString: string,
   now: number = Date.now()
 ): string {
   const diffMs = new Date(isoString).getTime() - now;
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  const diffHours = Math.floor(diffMins / 60);
-  const remainingMins = diffMins % 60;
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffMins < 0) return "即将重置";
-  if (diffMins < 60) return `${diffMins}分钟后重置`;
-  if (diffHours < 24) {
-    return remainingMins === 0
-      ? `${diffHours}小时后重置`
-      : `${diffHours}小时${remainingMins}分钟后重置`;
-  }
-
-  const remainingHours = diffHours % 24;
-  if (remainingHours === 0 && remainingMins === 0) return `${diffDays}天后重置`;
-  if (remainingMins === 0) return `${diffDays}天${remainingHours}小时后重置`;
-  if (remainingHours === 0) return `${diffDays}天${remainingMins}分钟后重置`;
-  return `${diffDays}天${remainingHours}小时${remainingMins}分钟后重置`;
+  if (!Number.isFinite(diffMs)) return "暂无重置时间";
+  return diffMs < 0 ? "即将重置" : `${formatRemainingDuration(diffMs)}后重置`;
 }

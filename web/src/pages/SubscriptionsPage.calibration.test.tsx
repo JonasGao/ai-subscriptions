@@ -115,10 +115,11 @@ describe("查询驱动的重置计划校准", () => {
       name: "每月已用额度",
     });
     expect(usage.closest(".cell-quota")).toBeTruthy();
-    expect(screen.queryByRole("img", { name: /四轨/ })).toBeNull();
+    expect(screen.queryByRole("list", { name: "续费与重置时刻表" })).toBeNull();
 
     // The card renders the calibrated schedule from the list replacement.
-    expect(await screen.findByText("每月15日")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "展开详情" }));
+    expect(await screen.findByText("每月 15 日重置")).toBeTruthy();
 
     // The calibrated values are already in the edit form (no manual refresh).
     fireEvent.click(screen.getByRole("button", { name: "更多" }));
