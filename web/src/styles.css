@@ -3720,12 +3720,41 @@ button {
   }
   .cell-actions {
     grid-area: 4 / 1 / 5 / -1;
+    gap: 8px;
+    padding: 8px 10px 10px;
+  }
+  .subscription-action-line {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 8px;
+  }
+  .subscription-actions-menu > button {
+    inline-size: 100%;
   }
   .subscription-actions-panel:not([hidden]) {
     inset-inline: 0 auto;
+    min-inline-size: 8.5rem;
+    gap: 2px;
   }
   .cell-actions button {
+    min-height: 48px;
+    padding: 8px 12px;
+    font-size: 0.82rem;
+  }
+  .dialog .form-actions button,
+  .dialog .credentials-toggle,
+  .dialog .credentials-test-button {
     min-height: 44px;
+  }
+  .dialog .form-actions button {
+    padding: 10px 16px;
+  }
+  .dialog .credentials-toggle {
+    padding-block: 8px;
+  }
+  .dialog .credentials-test-button {
+    padding: 8px 14px;
   }
   .stats-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
