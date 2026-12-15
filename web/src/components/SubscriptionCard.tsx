@@ -564,10 +564,12 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
             class="subscription-actions-menu"
             ref={actionsMenu}
             on:focusout={(event) => {
-              if (
-                !(event.relatedTarget instanceof Node) ||
-                !event.currentTarget.contains(event.relatedTarget)
-              ) {
+              // Mobile browsers (notably iOS Safari) can blur the trigger with
+              // relatedTarget=null right before the tapped menu item's click.
+              // Only close when focus lands on a concrete element outside the
+              // menu; outside taps are already handled by pointerdown.
+              const next = event.relatedTarget;
+              if (next instanceof Node && !event.currentTarget.contains(next)) {
                 setActionsOpen(false);
               }
             }}

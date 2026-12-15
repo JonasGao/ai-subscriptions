@@ -3281,9 +3281,11 @@ button {
   font-size: 0.72rem;
   white-space: nowrap;
 }
-.subscription-card:has(.subscription-actions-panel:not([hidden])),
-.subscription-card
-  > .cell-actions:has(.subscription-actions-panel:not([hidden])) {
+/* The actions cell owns the absolutely positioned menu. Raising it (instead
+   of conditionally via :has) keeps the open panel above the next card's cells
+   even in browsers that predate :has(). */
+.subscription-card > .cell-actions {
+  position: relative;
   z-index: 2;
 }
 .subscription-actions-menu {

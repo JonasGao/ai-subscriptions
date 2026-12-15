@@ -165,6 +165,37 @@ describe("SubscriptionCard baseline rendering", () => {
   });
 });
 
+describe("SubscriptionCard action menu", () => {
+  afterEach(cleanup);
+
+  it("keeps the menu open when focusout has no relatedTarget (mobile tap)", () => {
+    const { onEdit, result } = renderCard(makeSubscription());
+
+    fireEvent.click(result.getByRole("button", { name: "更多" }));
+    const edit = result.getByRole("button", { name: "编辑" });
+    const menu = edit.closest(".subscription-actions-menu")!;
+    fireEvent.focusOut(menu, { relatedTarget: null });
+
+    expect(result.getByRole("button", { name: "编辑" })).toBeTruthy();
+    fireEvent.click(edit);
+    expect(onEdit).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "sub-1" })
+    );
+  });
+
+  it("closes the menu when focus moves to an element outside", () => {
+    const { result } = renderCard(makeSubscription());
+
+    fireEvent.click(result.getByRole("button", { name: "更多" }));
+    const edit = result.getByRole("button", { name: "编辑" });
+    const menu = edit.closest(".subscription-actions-menu")!;
+    const status = result.getByRole("button", { name: "活跃" });
+    fireEvent.focusOut(menu, { relatedTarget: status });
+
+    expect(result.queryByRole("button", { name: "编辑" })).toBeNull();
+  });
+});
+
 describe("SubscriptionCard tags", () => {
   afterEach(cleanup);
 
