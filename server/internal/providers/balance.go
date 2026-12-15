@@ -49,6 +49,7 @@ func BalanceHandlers(clients ...HTTPDoer) map[string]BalanceHandler {
 		"dddai":       &dddaiBalanceHandler{client: client},
 		"fastai":      &fastaiBalanceHandler{client: client},
 		"morphapi":    &morphapiBalanceHandler{client: client},
+		"proxyhub":    &proxyhubBalanceHandler{client: client},
 	}
 }
 

@@ -353,10 +353,10 @@ func TestDDDaiBalanceHandler(t *testing.T) {
 // registered, and every one of them resolves to a working handler.
 func TestBalanceHandlersRegistration(t *testing.T) {
 	handlers := BalanceHandlers(cannedHTTPDoer{body: `{"status":true,"data":{"available_balance":1}}`})
-	if len(handlers) != 7 {
-		t.Fatalf("registered handlers = %d, want 7", len(handlers))
+	if len(handlers) != 8 {
+		t.Fatalf("registered handlers = %d, want 8", len(handlers))
 	}
-	for _, key := range []string{"moonshot", "deepseek", "siliconflow", "openrouter", "dddai", "fastai", "morphapi"} {
+	for _, key := range []string{"moonshot", "deepseek", "siliconflow", "openrouter", "dddai", "fastai", "morphapi", "proxyhub"} {
 		if handlers[key] == nil {
 			t.Errorf("balanceHandlers[%q] is nil", key)
 		}

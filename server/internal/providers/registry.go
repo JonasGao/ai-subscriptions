@@ -309,6 +309,18 @@ func DefaultProviders() []Provider {
 			},
 		},
 		{
+			ID:            "proxyhub",
+			Name:          "ProxyHub",
+			Description:   "AI API 中转服务",
+			Website:       "https://proxyhub.jzzcg.com",
+			BalanceAPIURL: proxyHubUsageURL,
+			UsageAPIURL:   proxyHubUsageURL,
+			ModelsAPIURL:  "https://api-proxyhub.jzzcg.com/v1/models",
+			CredentialFields: []CredentialField{
+				{Key: "apiKey", Label: "API Key", Type: "password"},
+			},
+		},
+		{
 			ID:          "other",
 			Name:        "其他",
 			Description: "自定义提供商",

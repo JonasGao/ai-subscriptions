@@ -115,6 +115,7 @@ func usageHandlerKeys() []string {
 		"dddai",
 		"fastai",
 		"morphapi",
+		"proxyhub",
 	}
 }
 
@@ -148,6 +149,7 @@ func UsageHandlers(clients ...HTTPDoer) map[string]UsageHandler {
 		"dddai":               &dddaiUsageHandler{client: client},
 		"fastai":              &fastaiUsageHandler{client: client},
 		"morphapi":            &morphapiUsageHandler{client: client},
+		"proxyhub":            &proxyhubUsageHandler{client: client},
 	}
 }
 
@@ -163,6 +165,7 @@ func balanceHandlerKeys() map[string]struct{} {
 		"dddai":       {},
 		"fastai":      {},
 		"morphapi":    {},
+		"proxyhub":    {},
 	}
 }
 
