@@ -126,6 +126,39 @@ export function calculateNextResetTime(
 
 const FIVE_HOUR_MS = 5 * 60 * 60 * 1000;
 
+/** Start of the cycle ending at the recorded reset, in the schedule's zone. */
+export function resetCycleStart(
+  schedule: ResetScheduleSpec,
+  end: Date
+): number {
+  if (schedule.type === "fiveHour") return +end - FIVE_HOUR_MS;
+
+  const zone = schedule.timezone;
+  const start = zonedTarget(end, zone, (wallClock) => {
+    if (schedule.type === "weekly") {
+      wallClock.setDate(wallClock.getDate() - 7);
+    } else {
+      const month = new Date(
+        wallClock.getFullYear(),
+        wallClock.getMonth() - 1,
+        1
+      );
+      const day = schedule.dayOfMonth || wallClock.getDate();
+      wallClock.setFullYear(
+        month.getFullYear(),
+        month.getMonth(),
+        Math.min(day, daysInMonth(month.getFullYear(), month.getMonth()))
+      );
+    }
+  });
+  if (!zone) return +start;
+
+  // A weekly or monthly cycle can cross a daylight-saving change.
+  const endOffset = +end - +zonedWallClock(end, zone);
+  const startOffset = +start - +zonedWallClock(start, zone);
+  return +start + startOffset - endOffset;
+}
+
 function nextFiveHour(now: Date, previousNextResetTime?: Date): Date {
   if (previousNextResetTime) {
     let next = new Date(previousNextResetTime.getTime() + FIVE_HOUR_MS);

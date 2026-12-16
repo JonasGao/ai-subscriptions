@@ -3759,7 +3759,7 @@ button {
   }
 }
 
-/* One timetable: readable times first, date scale as a comparison aid. */
+/* Reset rows show elapsed time within their own cycles. */
 .timetable-axis {
   container: reset-timetable / inline-size;
   background: var(--tt-sheet);
@@ -3862,58 +3862,53 @@ button {
   color: var(--muted);
   font-size: 0.72rem;
 }
-.timetable-ticks,
-.timetable-ruler {
+.timetable-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.timetable-track {
   position: relative;
-  margin-inline: 0.25rem;
-}
-.timetable-ticks {
-  block-size: 1.1rem;
-  margin-block-start: 0.15rem;
-  font-variant-numeric: tabular-nums;
-}
-.timetable-tick {
-  position: absolute;
-  inset-block-start: 0;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-.timetable-tick:first-child {
-  transform: none;
-}
-.timetable-tick:last-child {
-  transform: translateX(-100%);
-}
-.timetable-ruler {
-  block-size: 0.875rem;
-}
-.timetable-ruler::before {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  inset-block-start: 50%;
-  border-block-start: 1px solid var(--tt-rule);
-}
-.timetable-graduation,
-.timetable-marker {
-  position: absolute;
-  inset-block-start: 50%;
-  transform: translate(-50%, -50%);
-}
-.timetable-graduation {
-  inline-size: 1px;
-  block-size: 0.42rem;
+  block-size: 0.5rem;
+  margin: 0.35rem 0.45rem;
+  border-radius: 2px;
   background: var(--tt-rule);
+  color: var(--tt-bill-fill);
+}
+.timetable-next .timetable-track {
+  color: var(--tt-mark);
+}
+.timetable-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: var(--timetable-position);
+  border-radius: inherit;
+  background: currentColor;
+}
+.timetable-now,
+.timetable-marker {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--timetable-position);
+  transform: translate(-50%, -50%);
+  background: currentColor;
+  border: 2px solid var(--tt-sheet);
+  box-shadow: 0 0 0 1px currentColor;
+}
+.timetable-now {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
 }
 .timetable-marker {
-  inline-size: 4px;
-  block-size: 0.75rem;
-  background: var(--tt-bill-fill);
-}
-.timetable-next .timetable-marker {
-  inline-size: 6px;
+  inline-size: 0.875rem;
   block-size: 0.875rem;
-  background: var(--tt-mark);
+  border-radius: 50%;
+}
+.timetable-cycle-end {
+  inset-inline-start: 100%;
 }
 
 @container reset-timetable (max-width: 40rem) {
@@ -3923,20 +3918,12 @@ button {
     gap: 0.25rem 0.625rem;
   }
   .timetable-head {
-    grid-template-areas: "lane lane lane";
-  }
-  .timetable-head > span {
     display: none;
   }
   .timetable-toggle {
     min-block-size: 44px;
   }
   .timetable-entry .timetable-lane:empty {
-    display: none;
-  }
-}
-@container reset-timetable (max-width: 25rem) {
-  .timetable-tick:nth-child(even) {
     display: none;
   }
 }

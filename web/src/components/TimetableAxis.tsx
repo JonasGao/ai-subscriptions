@@ -4,13 +4,18 @@ import type { ResetSchedule } from "../subscriptions/types";
 import {
   formatRemainingDuration,
   getResetUrgencyColor,
+  resetCycleStart,
   sortResetSchedules,
   urgencyColorForTheme,
 } from "../subscriptions/reset";
 
 const DAY_MS = 86_400_000;
-const AXIS_MS = 30 * DAY_MS;
-const TICKS = [0, 1, 2, 3, 4, 5, 6];
+const WEEK_MS = 7 * DAY_MS;
+const CYCLE_LABELS = {
+  fiveHour: "5 小时周期",
+  weekly: "7 天周期",
+  monthly: "月度周期",
+};
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
 type ScheduleToggle = (scheduleId: string, exhausted: boolean) => void;
@@ -72,8 +77,6 @@ function countdown(
   return `还剩 ${formatRemainingDuration(remaining)}`;
 }
 
-const tickPosition = (tick: number) => `${(tick / 6) * 100}%`;
-
 interface EntryProps {
   label: string;
   moment?: Moment;
@@ -85,6 +88,13 @@ interface EntryProps {
 
 const TimetableEntry: Component<EntryProps> = (props) => {
   const remaining = () => (props.moment?.date.getTime() ?? NaN) - props.now;
+  const cycleProgress = createMemo(() => {
+    const { schedule, moment, now } = props;
+    if (!schedule || !moment || !(remaining() > 0)) return;
+    const start = resetCycleStart(schedule, moment.date);
+    const percent = Math.max(0, (now - start) / (+moment.date - start)) * 100;
+    return { label: CYCLE_LABELS[schedule.type], percent };
+  });
   const isNext = () => props.moment?.date.getTime() === props.next;
   const urgency = () => {
     const schedule = props.schedule;
@@ -154,28 +164,47 @@ const TimetableEntry: Component<EntryProps> = (props) => {
         </Show>
       </div>
       <div class="timetable-lane">
-        <Show
-          when={remaining() > 0 && remaining() <= AXIS_MS}
-          fallback={
-            <Show when={remaining() > AXIS_MS}>
-              <span class="timetable-range-note">30 天以后</span>
-            </Show>
-          }
-        >
-          <div class="timetable-ruler" aria-hidden="true">
-            <For each={TICKS}>
-              {(tick) => (
-                <span
-                  class="timetable-graduation"
-                  style={{ left: tickPosition(tick) }}
-                />
-              )}
-            </For>
-            <span
-              class="timetable-marker"
-              style={{ left: `${(remaining() / AXIS_MS) * 100}%` }}
-            />
-          </div>
+        <Show when={cycleProgress()}>
+          {(progress) => (
+            <>
+              <div class="timetable-scale">
+                <span>
+                  {progress().label} · 已过 {Math.floor(progress().percent)}%
+                </span>
+                <span>重置</span>
+              </div>
+              <div
+                class="timetable-track"
+                aria-hidden="true"
+                style={{ "--timetable-position": `${progress().percent}%` }}
+              >
+                <span class="timetable-fill" />
+                <span class="timetable-now" />
+                <span class="timetable-marker timetable-cycle-end" />
+              </div>
+            </>
+          )}
+        </Show>
+        <Show when={!props.schedule && remaining() > 0}>
+          <Show
+            when={remaining() <= WEEK_MS}
+            fallback={<span class="timetable-range-note">7 天以后</span>}
+          >
+            <div class="timetable-scale">
+              <span>现在</span>
+              <span>未来 7 天</span>
+            </div>
+            <div
+              class="timetable-track"
+              aria-hidden="true"
+              style={{
+                "--timetable-position": `${(remaining() / WEEK_MS) * 100}%`,
+              }}
+            >
+              <span class="timetable-fill" />
+              <span class="timetable-marker" />
+            </div>
+          </Show>
         </Show>
       </div>
     </li>
@@ -188,7 +217,7 @@ interface TimetableAxisProps {
   onToggle?: ScheduleToggle;
 }
 
-/** One date scale shared by all configured renewal/reset events. */
+/** One row per event, with a time scale for each reset cycle. */
 export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
   const now = createNow();
   const schedules = createMemo(() =>
@@ -216,23 +245,7 @@ export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
         <span class="timetable-event">事项</span>
         <span class="timetable-readout">下次时间（本地）</span>
         <span class="timetable-state">额度状态</span>
-        <div class="timetable-lane">
-          <span>未来 30 天</span>
-          <div class="timetable-ticks">
-            <For each={TICKS}>
-              {(tick) => (
-                <span
-                  class="timetable-tick"
-                  style={{ left: tickPosition(tick) }}
-                >
-                  {tick === 0
-                    ? "现在"
-                    : monthDay(new Date(now() + tick * 5 * DAY_MS))}
-                </span>
-              )}
-            </For>
-          </div>
-        </div>
+        <span class="timetable-lane">时间进度</span>
       </div>
       <ul class="timetable-list" role="list" aria-label="续费与重置时刻表">
         <For each={schedules()}>

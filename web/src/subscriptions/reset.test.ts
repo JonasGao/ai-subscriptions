@@ -22,12 +22,38 @@ import {
   getTimezoneAbbr,
   calculateNextResetTime,
   parseDurationString,
+  resetCycleStart,
   sortResetSchedules,
   urgencyColorForTheme,
 } from "./reset";
 import type { ResetSchedule, ResetScheduleType } from "./types";
 
 const HOUR = 3_600_000;
+
+describe("resetCycleStart", () => {
+  it.each([
+    {
+      schedule: { type: "weekly", timezone: "America/New_York" } as const,
+      end: "2026-03-12T13:00:00Z",
+      start: "2026-03-05T14:00:00Z",
+    },
+    {
+      schedule: { type: "monthly", timezone: "UTC", dayOfMonth: 31 } as const,
+      end: "2026-02-28T09:00:00Z",
+      start: "2026-01-31T09:00:00Z",
+    },
+    {
+      schedule: { type: "monthly", timezone: "UTC", dayOfMonth: 31 } as const,
+      end: "2026-03-31T09:00:00Z",
+      start: "2026-02-28T09:00:00Z",
+    },
+  ])(
+    "finds the start of the $schedule.type cycle ending $end",
+    ({ schedule, start, end }) => {
+      expect(resetCycleStart(schedule, new Date(end))).toBe(Date.parse(start));
+    }
+  );
+});
 
 // ============ getResetUrgencyColor ============
 

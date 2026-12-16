@@ -70,16 +70,22 @@ describe("TimetableAxis", () => {
       "datetime",
       "2027-06-15"
     );
-    expect(renewal.getByText("30 天以后")).toBeVisible();
+    expect(renewal.getByText("7 天以后")).toBeVisible();
     expect(view.container.querySelectorAll(".timetable-marker")).toHaveLength(
       2
     );
   });
 
-  it("plots the deadline, not an elapsed-cycle percentage, on the 30-day scale", () => {
+  it("shows each cycle at its own scale, including monthly resets beyond seven days", () => {
     const view = render(() => (
       <TimetableAxis
+        renewalDate={later(3 * DAY)}
         resetSchedules={[
+          makeSchedule({
+            id: "five",
+            type: "fiveHour",
+            nextResetTime: later(HOUR),
+          }),
           makeSchedule({ nextResetTime: later(5 * DAY) }),
           makeSchedule({
             id: "monthly",
@@ -90,20 +96,20 @@ describe("TimetableAxis", () => {
         ]}
       />
     ));
-    const ticks =
-      view.container.querySelectorAll<HTMLElement>(".timetable-tick");
-    expect(ticks).toHaveLength(7);
-    expect(ticks[0]).toHaveTextContent("现在");
-    expect(ticks[1]).toHaveTextContent("12-16");
-    expect(ticks[6]).toHaveTextContent("01-10");
-    expect(ticks[0].style.left).toBe("0%");
-    expect(ticks[6].style.left).toBe("100%");
-    const markers =
-      view.container.querySelectorAll<HTMLElement>(".timetable-marker");
-    expect(markers).toHaveLength(2);
-    expect(parseFloat(markers[0].style.left)).toBeCloseTo(100 / 6);
-    expect(markers[1].style.left).toBe("100%");
-    expect(view.queryByText("30 天以后")).toBeNull();
+    const progress = [
+      ...view.container.querySelectorAll<HTMLElement>(".timetable-track"),
+    ].map((track) =>
+      parseFloat(track.style.getPropertyValue("--timetable-position"))
+    );
+    expect(progress[0]).toBeCloseTo(80);
+    expect(progress[1]).toBeCloseTo((2 / 7) * 100);
+    expect(progress[2]).toBeCloseTo(100 / 31);
+    expect(progress[3]).toBeCloseTo((3 / 7) * 100);
+    expect(view.getByText("月度周期 · 已过 3%")).toBeVisible();
+    expect(view.getByText("未来 7 天")).toBeVisible();
+    expect(
+      view.container.querySelectorAll(".timetable-cycle-end")
+    ).toHaveLength(3);
   });
 
   it("does not mark malformed or passed reset times as upcoming", () => {
