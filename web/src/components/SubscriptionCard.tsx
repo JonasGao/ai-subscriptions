@@ -390,6 +390,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
     <article
       ref={sortable.ref}
       class="subscription-card"
+      classList={{ "subscription-card-menu-open": actionsOpen() }}
       role="row"
       style={{ ...sortable.style(), opacity: sortable.isActive() ? 0.5 : 1 }}
     >

@@ -3281,11 +3281,9 @@ button {
   font-size: 0.72rem;
   white-space: nowrap;
 }
-/* The actions cell owns the absolutely positioned menu. Raising it (instead
-   of conditionally via :has) keeps the open panel above the next card's cells
-   even in browsers that predate :has(). */
-.subscription-card > .cell-actions {
-  position: relative;
+/* Raise the open row above neighboring cells and its actions above its details. */
+.subscription-card-menu-open,
+.subscription-card-menu-open > .cell-actions {
   z-index: 2;
 }
 .subscription-actions-menu {
