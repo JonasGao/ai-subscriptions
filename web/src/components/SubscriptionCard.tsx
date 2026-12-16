@@ -645,6 +645,8 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
               <TimetableAxis
                 renewalDate={props.subscription.renewalDate}
                 resetSchedules={props.subscription.resetSchedules}
+                usage={query.usage()}
+                usageRequestedAt={query.usageRequestedAt()}
                 onToggle={
                   props.onScheduleToggle &&
                   ((scheduleId, exhausted) =>

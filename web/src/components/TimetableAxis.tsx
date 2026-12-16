@@ -1,6 +1,11 @@
 import { createMemo, For, Show, type Component } from "solid-js";
 import { createNow } from "../lib/useNow";
-import type { ResetSchedule } from "../subscriptions/types";
+import type {
+  ResetSchedule,
+  UsageResult,
+  UsageWindow,
+} from "../subscriptions/types";
+import { getProgressTier, getUsagePercent } from "../subscriptions/usage";
 import {
   formatRemainingDuration,
   getResetUrgencyColor,
@@ -81,6 +86,8 @@ interface EntryProps {
   label: string;
   moment?: Moment;
   schedule?: ResetSchedule;
+  usageWindow?: UsageWindow | null;
+  usageRequestedAt?: number | null;
   onToggle?: ScheduleToggle;
   now: number;
   next: number;
@@ -93,7 +100,24 @@ const TimetableEntry: Component<EntryProps> = (props) => {
     if (!schedule || !moment || !(remaining() > 0)) return;
     const start = resetCycleStart(schedule, moment.date);
     const percent = Math.max(0, (now - start) / (+moment.date - start)) * 100;
-    return { label: CYCLE_LABELS[schedule.type], percent };
+    return { label: CYCLE_LABELS[schedule.type], percent, start };
+  });
+  const usageProgress = createMemo(() => {
+    const { usageWindow, usageRequestedAt, now } = props;
+    const cycle = cycleProgress();
+    if (!usageWindow || !cycle) return;
+    const providerReset = Date.parse(usageWindow.resetTime ?? "");
+    const stale = Number.isFinite(providerReset)
+      ? providerReset <= now || providerReset <= cycle.start
+      : usageRequestedAt != null && usageRequestedAt < cycle.start;
+    const percent = stale
+      ? null
+      : getUsagePercent(usageWindow.used, usageWindow.limit);
+    return {
+      percent,
+      stale,
+      tier: percent === null ? undefined : getProgressTier(percent),
+    };
   });
   const isNext = () => props.moment?.date.getTime() === props.next;
   const urgency = () => {
@@ -163,7 +187,7 @@ const TimetableEntry: Component<EntryProps> = (props) => {
           )}
         </Show>
       </div>
-      <div class="timetable-lane">
+      <div class="timetable-lane" data-usage-tier={usageProgress()?.tier}>
         <Show when={cycleProgress()}>
           {(progress) => (
             <>
@@ -171,17 +195,47 @@ const TimetableEntry: Component<EntryProps> = (props) => {
                 <span>
                   {progress().label} · 已过 {Math.floor(progress().percent)}%
                 </span>
-                <span>重置</span>
+                <Show when={usageProgress()?.percent != null}>
+                  <span class="timetable-used">
+                    额度已用 {usageProgress()?.percent?.toFixed(1)}%
+                  </span>
+                </Show>
               </div>
               <div
-                class="timetable-track"
+                class="timetable-track timetable-cycle-track"
                 aria-hidden="true"
-                style={{ "--timetable-position": `${progress().percent}%` }}
+                style={{
+                  "--timetable-position": `${usageProgress()?.percent ?? progress().percent}%`,
+                  "--timetable-elapsed": `${progress().percent}%`,
+                }}
               >
                 <span class="timetable-fill" />
-                <span class="timetable-now" />
+                <span class="timetable-now">
+                  <svg
+                    class="timetable-clock"
+                    viewBox="0 0 18 18"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  >
+                    <circle cx="9" cy="9" r="7.5" />
+                    <path d="M9 5v4h3.5" />
+                  </svg>
+                </span>
                 <span class="timetable-marker timetable-cycle-end" />
               </div>
+              <div class="timetable-scale">
+                <span>周期开始</span>
+                <span>重置</span>
+              </div>
+              <Show when={usageProgress()?.percent == null}>
+                <div class="timetable-range-note">
+                  {usageProgress()?.stale
+                    ? "上周期用量已过期，待重新查询"
+                    : "暂无本周期用量"}
+                </div>
+              </Show>
             </>
           )}
         </Show>
@@ -214,6 +268,8 @@ const TimetableEntry: Component<EntryProps> = (props) => {
 interface TimetableAxisProps {
   renewalDate?: string;
   resetSchedules?: ResetSchedule[];
+  usage?: UsageResult | null;
+  usageRequestedAt?: number | null;
   onToggle?: ScheduleToggle;
 }
 
@@ -245,7 +301,7 @@ export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
         <span class="timetable-event">事项</span>
         <span class="timetable-readout">下次时间（本地）</span>
         <span class="timetable-state">额度状态</span>
-        <span class="timetable-lane">时间进度</span>
+        <span class="timetable-lane">周期进度与用量</span>
       </div>
       <ul class="timetable-list" role="list" aria-label="续费与重置时刻表">
         <For each={schedules()}>
@@ -256,6 +312,8 @@ export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
                 label={scheduleLabel(schedule)}
                 moment={moment()}
                 schedule={schedule}
+                usageWindow={props.usage?.[schedule.type]}
+                usageRequestedAt={props.usageRequestedAt}
                 onToggle={props.onToggle}
                 now={now()}
                 next={next()}
@@ -272,6 +330,15 @@ export const TimetableAxis: Component<TimetableAxisProps> = (props) => {
           />
         </Show>
       </ul>
+      <Show
+        when={schedules().some(
+          (schedule) => Date.parse(schedule.nextResetTime) > now()
+        )}
+      >
+        <p class="timetable-legend">
+          时钟下的方块表示现在，右端圆点表示重置。有用量时，进度条填色表示额度已用。
+        </p>
+      </Show>
     </div>
   );
 };

@@ -6,7 +6,7 @@
 // Deliberately NOT here yet: auto-exhaust linkage (#29), reset-time calibration
 // echo handling and its form update (#34) — those tickets extend this flow.
 
-import { createEffect, createSignal } from "solid-js";
+import { batch, createEffect, createSignal } from "solid-js";
 import type {
   BalanceResult,
   Subscription,
@@ -45,6 +45,9 @@ const COOLDOWN_MS = 60_000;
 export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
   const [balance, setBalance] = createSignal<BalanceResult | null>(null);
   const [usage, setUsage] = createSignal<UsageQueryResponse | null>(null);
+  const [usageRequestedAt, setUsageRequestedAt] = createSignal<number | null>(
+    null
+  );
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [previousBalance, setPreviousBalance] =
@@ -57,7 +60,8 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
     return at !== null && Date.now() - at < COOLDOWN_MS;
   };
 
-  const isRecurring = () => options.subscription.subscriptionType === "recurring";
+  const isRecurring = () =>
+    options.subscription.subscriptionType === "recurring";
 
   // ADR-0007: auto-exhaust linkage. After a successful usage query, check each
   // window (fiveHour/weekly/monthly). For each non-null window with limit > 0
@@ -91,7 +95,11 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
       if (!schedule) continue;
 
       // Call toggle sequentially (await each)
-      await options.onScheduleToggle(options.subscription.id, schedule.id, true);
+      await options.onScheduleToggle(
+        options.subscription.id,
+        schedule.id,
+        true
+      );
     }
   };
 
@@ -100,6 +108,7 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
     setError(null);
     try {
       if (isRecurring()) {
+        const requestedAt = Date.now();
         const res = await fetch(
           `/api/subscriptions/${options.subscription.id}/usage`,
           { cache: "no-store" }
@@ -110,14 +119,18 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
           return;
         }
         const data = (await res.json()) as UsageQueryResponse;
-        setUsage(data);
-        setLastQueryAt(Date.now());
+        batch(() => {
+          setUsageRequestedAt(requestedAt);
+          setUsage(data);
+          setLastQueryAt(Date.now());
+        });
         // ADR-0007: auto-exhaust after successful usage query
         await checkAutoExhaust(data);
         // The usage route echoes the (currently uncalibrated) subscription;
         // #34 fills in reset-time calibration. Pushing it up keeps the list in
         // sync without a refetch.
-        if (data.subscription) options.onSubscriptionUpdate?.(data.subscription);
+        if (data.subscription)
+          options.onSubscriptionUpdate?.(data.subscription);
         return;
       }
 
@@ -146,7 +159,11 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
         }
         const newAmount = parseFloat(first.available);
         if (Number.isFinite(newAmount)) {
-          options.onBalanceUpdate?.(options.subscription.id, newAmount, first.currency);
+          options.onBalanceUpdate?.(
+            options.subscription.id,
+            newAmount,
+            first.currency
+          );
         }
       }
       setBalance(data);
@@ -211,6 +228,7 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
   return {
     balance,
     usage,
+    usageRequestedAt,
     loading,
     error,
     previousBalance,

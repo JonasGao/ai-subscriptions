@@ -3877,8 +3877,24 @@ button {
   background: var(--tt-rule);
   color: var(--tt-bill-fill);
 }
-.timetable-next .timetable-track {
+.timetable-cycle-track {
+  margin-block: 1.625rem 0.625rem;
+}
+.timetable-lane[data-usage-tier] .timetable-cycle-track {
+  color: var(--tt-teal);
+}
+.timetable-lane[data-usage-tier="warning"] .timetable-cycle-track {
+  color: var(--tt-amber);
+}
+.timetable-lane[data-usage-tier="danger"] .timetable-cycle-track {
   color: var(--tt-mark);
+}
+.timetable-used {
+  font-weight: 650;
+  color: var(--tt-teal);
+}
+.timetable-lane[data-usage-tier="danger"] .timetable-used {
+  color: var(--tt-signal);
 }
 .timetable-fill {
   position: absolute;
@@ -3888,7 +3904,6 @@ button {
   border-radius: inherit;
   background: currentColor;
 }
-.timetable-now,
 .timetable-marker {
   position: absolute;
   inset-block-start: 50%;
@@ -3899,8 +3914,27 @@ button {
   box-shadow: 0 0 0 1px currentColor;
 }
 .timetable-now {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 50%;
+  inset-inline-start: var(--timetable-elapsed);
+  transform: translate(-50%, -50%);
   inline-size: 0.5rem;
   block-size: 0.5rem;
+  border-radius: 1px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--tt-ink);
+  color: var(--fg);
+}
+.timetable-clock {
+  position: absolute;
+  inset-block-end: calc(100% + 3px);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  background: var(--tt-sheet);
+  border-radius: 50%;
 }
 .timetable-marker {
   inline-size: 0.875rem;
@@ -3909,6 +3943,14 @@ button {
 }
 .timetable-cycle-end {
   inset-inline-start: 100%;
+  color: var(--tt-bill-fill);
+}
+.timetable-legend {
+  margin: 0;
+  padding: 0.375rem 0.625rem;
+  border-block-end: 1px solid var(--tt-rule);
+  color: var(--muted);
+  font-size: 0.72rem;
 }
 
 @container reset-timetable (max-width: 40rem) {

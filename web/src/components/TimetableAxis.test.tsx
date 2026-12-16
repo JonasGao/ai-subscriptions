@@ -135,6 +135,66 @@ describe("TimetableAxis", () => {
     );
   });
 
+  it("fills each cycle with its matching current usage while the clock tracks elapsed time", () => {
+    const view = render(() => (
+      <TimetableAxis
+        resetSchedules={[
+          makeSchedule({
+            id: "five",
+            type: "fiveHour",
+            nextResetTime: later(HOUR),
+          }),
+          makeSchedule(),
+          makeSchedule({
+            id: "monthly",
+            type: "monthly",
+            nextResetTime: later(15 * DAY),
+          }),
+        ]}
+        usage={{
+          provider: "example",
+          fiveHour: {
+            used: "0",
+            limit: "100",
+            remaining: "100",
+            resetTime: null,
+          },
+          weekly: {
+            used: "94",
+            limit: "100",
+            remaining: "6",
+            resetTime: later(48 * HOUR),
+          },
+          monthly: {
+            used: "56",
+            limit: "100",
+            remaining: "44",
+            resetTime: later(-HOUR),
+          },
+        }}
+        usageRequestedAt={NOW - HOUR}
+      />
+    ));
+    const [fiveHour, weekly, monthly] = view.getAllByRole("listitem");
+    expect(within(fiveHour).getByText("额度已用 0.0%")).toBeVisible();
+    const fiveHourTrack =
+      fiveHour.querySelector<HTMLElement>(".timetable-track")!;
+    expect(fiveHourTrack.style.getPropertyValue("--timetable-position")).toBe(
+      "0%"
+    );
+    expect(
+      parseFloat(fiveHourTrack.style.getPropertyValue("--timetable-elapsed"))
+    ).toBeCloseTo(80);
+    expect(
+      fiveHourTrack.querySelector(".timetable-now .timetable-clock")
+    ).not.toBeNull();
+    expect(within(weekly).getByText("额度已用 94.0%")).toBeVisible();
+    expect(
+      within(monthly).getByText("上周期用量已过期，待重新查询")
+    ).toBeVisible();
+    expect(within(monthly).queryByText(/额度已用/)).toBeNull();
+  });
+
   it("preserves the weekly/monthly urgency ramp without coloring five-hour or distant resets", () => {
     const view = render(() => (
       <TimetableAxis
