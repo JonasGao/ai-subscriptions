@@ -287,9 +287,8 @@ export const SubscriptionsPage: Component = () => {
     }
   };
 
-  // Server-calibrated subscription echoed back by the usage query route
-  // (ADR-0016, #34): merge it into the list in place so the card and its edit
-  // form show the calibrated schedule without a refetch or a card remount.
+  // Merge the saved subscription in place so the list updates without
+  // refetching or remounting the card and restarting its query.
   const handleSubscriptionUpdate = (updated: Subscription) => {
     setSubscriptions(
       reconcile(
@@ -297,6 +296,10 @@ export const SubscriptionsPage: Component = () => {
         { key: "id" }
       )
     );
+  };
+
+  const handleManualBalanceSave = async (id: string, balance: number) => {
+    handleSubscriptionUpdate(await updateSubscription(id, { balance }));
   };
 
   const handleTopUpChange = async (
@@ -553,6 +556,7 @@ export const SubscriptionsPage: Component = () => {
                         onDelete={handleDelete}
                         onStatusChange={handleStatusChange}
                         onBalanceUpdate={handleBalanceUpdate}
+                        onManualBalanceSave={handleManualBalanceSave}
                         onSubscriptionUpdate={handleSubscriptionUpdate}
                         onTopUpChange={(change) =>
                           handleTopUpChange(subscription.id, change)

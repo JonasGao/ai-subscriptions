@@ -212,6 +212,13 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
     });
   };
 
+  const clearBalanceResult = () => {
+    batch(() => {
+      setBalance(null);
+      setPreviousBalance(null);
+    });
+  };
+
   // One auto-query for eligible active subscriptions, fired as soon as the
   // provider catalog is available (the card may mount before it). Runs at most
   // once; calls runQuery directly so it never opens the confirm/edit dialog.
@@ -238,6 +245,7 @@ export function createSubscriptionQuery(options: SubscriptionQueryOptions) {
     handleQueryClick,
     handleConfirmQuery,
     addTopUpToBalance,
+    clearBalanceResult,
     /** Exposed for tests/status display: the persisted status the mount gate reads. */
     status: () => options.subscription.status as SubscriptionStatus,
   };

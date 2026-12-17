@@ -1084,13 +1084,33 @@ body {
   color: var(--muted);
 }
 
-.top-up-form {
+.top-up-form,
+.balance-edit-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
-.top-up-form label {
+.balance-edit-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.balance-edit-dialog.dialog {
+  width: min(22rem, 100%);
+}
+
+.balance-edit-dialog h2 {
+  margin-bottom: 0.25rem;
+}
+
+.balance-edit-dialog > p {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.top-up-form label,
+.balance-edit-form label {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -1099,7 +1119,8 @@ body {
   font-size: 0.85rem;
 }
 
-.top-up-form input {
+.top-up-form input,
+.balance-edit-form input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -1111,7 +1132,8 @@ body {
   font: inherit;
 }
 
-.top-up-form input:focus {
+.top-up-form input:focus,
+.balance-edit-form input:focus {
   outline: 2px solid var(--tt-signal);
   outline-offset: 1px;
 }
@@ -1121,10 +1143,15 @@ body {
   grid-column: 1 / -1;
 }
 
-.top-up-form [role="alert"] {
+.top-up-form [role="alert"],
+.balance-edit-form [role="alert"] {
   margin: 0;
   color: var(--tt-signal);
   font-size: 0.85rem;
+}
+
+.balance-edit-form .form-actions {
+  margin-top: 0;
 }
 
 .form-grid input,
@@ -3208,6 +3235,37 @@ button {
   font-size: 0.72rem;
   color: var(--muted);
 }
+.balance-edit-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.balance-edit-trigger > span {
+  overflow-wrap: anywhere;
+}
+.balance-edit-trigger svg {
+  flex: none;
+  color: var(--tt-teal);
+}
+.balance-edit-trigger:hover:not(:disabled) {
+  color: var(--tt-teal);
+  text-decoration-style: solid;
+}
+.balance-edit-trigger:disabled {
+  cursor: default;
+}
 .cell-cycle-main {
   display: block;
   font-size: 0.8rem;
@@ -3702,6 +3760,11 @@ button {
   .cell-amount {
     grid-area: 2 / 2;
     text-align: left;
+  }
+  .balance-edit-trigger {
+    min-height: 44px;
+    margin-block: -4px;
+    padding-inline: 4px;
   }
   .cell-cycle {
     grid-area: 2 / 3;

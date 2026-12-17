@@ -96,7 +96,12 @@ export function oneTimeBalance(
   subscription: Subscription,
   balance: BalanceResult | null,
   previousBalance: { amount: number; currency: string } | null
-): { text: string; previous: string | null; amount: number | null } {
+): {
+  text: string;
+  previous: string | null;
+  amount: number | null;
+  currency: string;
+} {
   const currency =
     balance?.balanceInfos[0]?.currency ??
     subscription.balanceCurrency ??
@@ -122,6 +127,7 @@ export function oneTimeBalance(
       text: formatBalance(first.available, currency),
       previous: showPrevious ? previousLabel : null,
       amount: Number.isFinite(newAmount) ? newAmount : null,
+      currency,
     };
   }
 
@@ -132,6 +138,7 @@ export function oneTimeBalance(
         : "-",
     previous: null,
     amount: subscription.balance ?? null,
+    currency,
   };
 }
 
@@ -199,7 +206,7 @@ export function oneTimeProgress(
 
 export const QuotaProgress: Component<{
   current: number | null;
-  total: number;
+  total: number | null;
 }> = (props) => {
   const percent = () => getAmountPercent(props.current, props.total);
   const tier = () => {

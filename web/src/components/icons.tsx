@@ -39,3 +39,20 @@ export const DragIcon: Component<{ size?: number }> = (props) => {
     </svg>
   );
 };
+
+export const PencilIcon: Component = () => (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m3 10.9 7.7-7.7a1.45 1.45 0 0 1 2.1 2.1L5.1 13l-2.7.6L3 10.9Z" />
+    <path d="m9.8 4.1 2.1 2.1" />
+  </svg>
+);

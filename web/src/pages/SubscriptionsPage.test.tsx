@@ -121,6 +121,134 @@ describe("订阅列表页", () => {
     expect(within(prepaid).getByText("一次性订阅备注")).toBeVisible();
   });
 
+  it("saves the balance directly on a one-time subscription without a balance endpoint", async () => {
+    const original = subscription({
+      id: "prepaid",
+      name: "Prepaid",
+      subscriptionType: "one-time",
+      price: 200,
+      balance: 68.5,
+      balanceCurrency: "CNY",
+      topUps: [
+        { id: "first", amount: 200, occurredAt: "2026-01-01T00:00:00.000Z" },
+      ],
+    });
+    const save = vi.fn(() => ({ body: { ...original, balance: 50.25 } }));
+    const fetchMock = stubFetch({
+      ...baseStubs([subscription(), original]),
+      "PUT /api/subscriptions/prepaid": save,
+    });
+    renderAt("/subscriptions");
+
+    const trigger = await screen.findByRole("button", {
+      name: "修改余额（¥68.50）",
+    });
+    const recurring = screen
+      .getByRole("heading", { name: "Kimi Code" })
+      .closest("article")!;
+    expect(
+      within(recurring).queryByRole("button", { name: /余额/ })
+    ).toBeNull();
+    fireEvent.click(trigger);
+    const dialog = within(screen.getByRole("dialog", { name: "修改余额" }));
+    const input = dialog.getByRole<HTMLInputElement>("textbox", {
+      name: "当前余额 (¥)",
+    });
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toHaveValue("68.5");
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 4]);
+    fireEvent.input(input, { target: { value: "50.25" } });
+    fireEvent.submit(input.form!);
+
+    await waitFor(() => {
+      expect(trigger).toHaveAccessibleName("修改余额（¥50.25）");
+      expect(trigger).toHaveFocus();
+    });
+    expect(screen.queryByRole("dialog", { name: "修改余额" })).toBeNull();
+    expect(screen.getByText("50.25 / 200")).toBeVisible();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/subscriptions/prepaid",
+      expect.objectContaining({ method: "PUT", body: '{"balance":50.25}' })
+    );
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith("/balance"))
+    ).toBe(false);
+  });
+
+  it("keeps the edited amount on failure and can retry a zero balance after a query", async () => {
+    const original = subscription({
+      id: "prepaid",
+      name: "Prepaid",
+      subscriptionType: "one-time",
+      hasCredentials: true,
+      balanceCurrency: "USD",
+      price: 200,
+      topUps: [
+        { id: "first", amount: 200, occurredAt: "2026-01-01T00:00:00.000Z" },
+      ],
+    });
+    const save = vi
+      .fn()
+      .mockReturnValueOnce({ status: 500, body: { error: "暂时无法保存" } })
+      .mockReturnValueOnce({ body: { ...original, balance: 0 } });
+    stubFetch({
+      ...baseStubs([original]),
+      "GET /api/providers": {
+        body: [
+          { id: "moonshot", balanceApiUrl: "https://example.com/balance" },
+        ],
+      },
+      "GET /api/subscriptions/prepaid/balance": {
+        body: {
+          provider: "moonshot",
+          isAvailable: true,
+          balanceInfos: [
+            {
+              currency: "USD",
+              available: "80",
+              total: null,
+              toppedUp: "70",
+              granted: "10",
+              used: null,
+              frozen: null,
+            },
+          ],
+        },
+      },
+      "PUT /api/subscriptions/prepaid": save,
+    });
+    renderAt("/subscriptions");
+
+    const trigger = await screen.findByRole("button", {
+      name: "修改余额（$80.00）",
+    });
+    expect(screen.getByText("70 / 200")).toBeVisible();
+    fireEvent.click(trigger);
+    const dialog = within(screen.getByRole("dialog", { name: "修改余额" }));
+    const input = dialog.getByRole<HTMLInputElement>("textbox", {
+      name: "当前余额 ($)",
+    });
+    fireEvent.input(input, { target: { value: "-1" } });
+    fireEvent.submit(input.form!);
+    expect(dialog.getByRole("alert")).toHaveTextContent("请输入有效的非负余额");
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.input(input, { target: { value: "0" } });
+    fireEvent.submit(input.form!);
+    expect(await dialog.findByRole("alert")).toHaveTextContent("暂时无法保存");
+    expect(input).toHaveValue("0");
+    expect(trigger).toHaveTextContent("$80.00");
+    fireEvent.submit(input.form!);
+
+    expect(
+      await screen.findByRole("button", { name: "修改余额（$0.00）" })
+    ).toBeVisible();
+    expect(screen.getByText("0 / 200")).toBeVisible();
+    expect(screen.queryByText("70 / 200")).toBeNull();
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it("updates a queried balance and its progress after appending a top-up", async () => {
     const original = subscription({
       id: "prepaid",

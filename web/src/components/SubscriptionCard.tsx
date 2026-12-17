@@ -1,4 +1,5 @@
 import {
+  batch,
   createEffect,
   createSignal,
   createUniqueId,
@@ -32,10 +33,11 @@ import {
   UsageWindows,
 } from "./query-display";
 import { ModelListDialog } from "./ModelListDialog";
+import { BalanceEditDialog } from "./BalanceEditDialog";
 import { TimetableAxis } from "./TimetableAxis";
 import { useSortableRow } from "../lib/dnd";
 import { createDialogFocus } from "../lib/dialogFocus";
-import { DragIcon } from "../components/icons.tsx";
+import { DragIcon, PencilIcon } from "./icons";
 
 interface SubscriptionCardProps {
   subscription: Subscription;
@@ -50,6 +52,7 @@ interface SubscriptionCardProps {
   onDelete: (id: string) => void;
   onStatusChange: (id: string, status: "active" | "paused") => void;
   onBalanceUpdate?: (id: string, balance: number, currency: string) => void;
+  onManualBalanceSave?: (id: string, balance: number) => Promise<void>;
   onSubscriptionUpdate?: (subscription: Subscription) => void;
   onTopUpChange?: (change: TopUpChange) => Promise<Subscription>;
   /** Manual schedule exhaustion switch (ADR-0007); omitted makes status read-only. */
@@ -187,12 +190,13 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
   const [deleteOpen, setDeleteOpen] = createSignal(false);
   const [deleteStep, setDeleteStep] = createSignal<1 | 2>(1);
   const [modelsOpen, setModelsOpen] = createSignal(false);
+  const [balanceEditOpen, setBalanceEditOpen] = createSignal(false);
   const [topUpOpen, setTopUpOpen] = createSignal(false);
   const [editingTopUp, setEditingTopUp] = createSignal<string | undefined>();
   const [topUpAmount, setTopUpAmount] = createSignal("");
   const [topUpDate, setTopUpDate] = createSignal("");
   const [topUpError, setTopUpError] = createSignal<string | null>(null);
-  const [topUpSuccess, setTopUpSuccess] = createSignal<string | null>(null);
+  const [saveStatus, setSaveStatus] = createSignal<string | null>(null);
   const sortable = useSortableRow(props.subscription.id);
 
   const subscriptionTags = () =>
@@ -304,13 +308,13 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       toLocalDateTimeInput(entry?.occurredAt ?? new Date().toISOString())
     );
     setTopUpError(null);
-    setTopUpSuccess(null);
+    setSaveStatus(null);
     setTopUpOpen(true);
   };
 
   const saveTopUp = async (event: SubmitEvent) => {
     event.preventDefault();
-    setTopUpSuccess(null);
+    setSaveStatus(null);
     setTopUpError(null);
     const amount = Number(topUpAmount());
     const occurredAt = fromLocalDateTimeInput(topUpDate());
@@ -331,7 +335,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
         props.onSubscriptionUpdate?.(updated);
       }
       setTopUpOpen(false);
-      setTopUpSuccess("充值记录已保存");
+      setSaveStatus("充值记录已保存");
     } catch (error) {
       setTopUpError(
         error instanceof Error ? error.message : "保存充值记录失败"
@@ -340,7 +344,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
   };
 
   const removeTopUp = async (id: string, button: HTMLButtonElement) => {
-    setTopUpSuccess(null);
+    setSaveStatus(null);
     setTopUpError(null);
     try {
       const updated = await props.onTopUpChange?.({
@@ -348,7 +352,7 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
         topUpId: id,
       });
       if (updated) props.onSubscriptionUpdate?.(updated);
-      setTopUpSuccess("充值记录已删除");
+      setSaveStatus("充值记录已删除");
       if (!button.isConnected && document.activeElement === document.body) {
         actionsTrigger?.focus();
       }
@@ -436,7 +440,39 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
         <span class="cell-amount-value">{priceLabel(props.subscription)}</span>
         <Show when={!isRecurring()}>
           <span class="cell-balance">
-            余 <span class="balance-amount">{balanceLabel().text}</span>
+            <Show
+              when={props.onManualBalanceSave}
+              fallback={
+                <>
+                  余 <span class="balance-amount">{balanceLabel().text}</span>
+                </>
+              }
+            >
+              {balanceLabel().amount != null && "余 "}
+              <button
+                type="button"
+                class="balance-edit-trigger"
+                aria-label={
+                  balanceLabel().amount == null
+                    ? "设置余额"
+                    : `修改余额（${balanceLabel().text}）`
+                }
+                aria-haspopup="dialog"
+                disabled={query.loading()}
+                onClick={(event) => {
+                  event.currentTarget.focus();
+                  setSaveStatus(null);
+                  setBalanceEditOpen(true);
+                }}
+              >
+                <span class="balance-amount">
+                  {balanceLabel().amount == null
+                    ? "设置余额"
+                    : balanceLabel().text}
+                </span>
+                <PencilIcon />
+              </button>
+            </Show>
             <Show when={balanceLabel().previous}>
               {(previous) => (
                 <span class="balance-previous">（{previous()}）</span>
@@ -509,9 +545,9 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
             {query.error()}
           </p>
         </Show>
-        <Show when={topUpSuccess()}>
+        <Show when={saveStatus()}>
           <p class="quota-feedback" role="status">
-            {topUpSuccess()}
+            {saveStatus()}
           </p>
         </Show>
         <Show when={topUpError() && !topUpOpen()}>
@@ -705,6 +741,24 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
             </div>
           </Show>
         </div>
+      </Show>
+
+      <Show when={balanceEditOpen() && props.onManualBalanceSave} keyed>
+        {(save) => (
+          <BalanceEditDialog
+            name={props.subscription.name}
+            amount={balanceLabel().amount}
+            currency={balanceLabel().currency}
+            onClose={() => setBalanceEditOpen(false)}
+            onSave={async (amount) => {
+              await save(props.subscription.id, amount);
+              batch(() => {
+                query.clearBalanceResult();
+                setSaveStatus("余额已更新");
+              });
+            }}
+          />
+        )}
       </Show>
 
       <Show when={topUpOpen()}>
