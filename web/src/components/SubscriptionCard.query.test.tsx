@@ -436,7 +436,7 @@ describe("SubscriptionCard balance display", () => {
     });
   });
 
-  it("shows new (old) comparison when balance changes", async () => {
+  it("shows only new balance when balance changes", async () => {
     stubQueries(
       makeBalanceResult({
         balanceInfos: [
@@ -460,7 +460,8 @@ describe("SubscriptionCard balance display", () => {
     await waitFor(
       () => {
         expect(result.getByText("¥399.00")).toBeTruthy();
-        expect(result.getByText(/¥500\.00/)).toBeTruthy();
+        const allText = result.container.textContent ?? "";
+        expect(allText).not.toMatch(/（\s*¥500\.00\s*）/);
       },
       { timeout: 1000 }
     );

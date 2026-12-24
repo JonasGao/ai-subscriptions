@@ -1311,12 +1311,6 @@ body {
 
 /* ---------- live query affordances (#28) ---------- */
 
-.subscription-card-balance .balance-previous {
-  margin-left: 0.25rem;
-  color: var(--muted);
-  font-weight: 400;
-}
-
 .subscription-card-query-error {
   margin: 0.5rem 0 0;
   color: #c2452d;

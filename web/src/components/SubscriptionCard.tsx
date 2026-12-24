@@ -473,11 +473,6 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
                 <PencilIcon />
               </button>
             </Show>
-            <Show when={balanceLabel().previous}>
-              {(previous) => (
-                <span class="balance-previous">（{previous()}）</span>
-              )}
-            </Show>
           </span>
         </Show>
       </div>
