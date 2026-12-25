@@ -284,9 +284,6 @@ func FetchMoonshotUsage(ctx context.Context, client HTTPDoer, apiKey, usageAPIUR
 		return UsageResult{}, err
 	}
 
-	// Top-level usage is the weekly quota (7-day window).
-	weekly := normalizeUsageWindow(data["usage"])
-
 	rawLimits, _ := data["limits"].([]any)
 	pickLimitWindow := func(hours float64) *UsageWindow {
 		for _, item := range rawLimits {
@@ -307,11 +304,28 @@ func FetchMoonshotUsage(ctx context.Context, client HTTPDoer, apiKey, usageAPIUR
 		return nil
 	}
 
+	// Kimi no longer exposes a weekly quota. Ignore the legacy top-level usage
+	// block rather than presenting its short reset window as a weekly window.
+	fiveHour := pickLimitWindow(5)
+	monthly := pickLimitWindow(24 * 30)
+	if usages, ok := data["usages"].(map[string]any); ok {
+		// Newer Kimi responses also carry ratio-based windows under usages.
+		// Prefer the detailed limits values when both representations exist.
+		if fiveHour == nil {
+			fiveHour = normalizeMoonshotRatioWindow(usages["limit_5h"])
+		}
+		if monthly == nil {
+			monthly = normalizeMoonshotRatioWindow(usages["limit_month_total"])
+			if monthly == nil {
+				monthly = normalizeMoonshotRatioWindow(usages["limit_month_code"])
+			}
+		}
+	}
+
 	result := UsageResult{
 		Provider: "moonshot",
-		FiveHour: pickLimitWindow(5),
-		Weekly:   weekly,
-		Monthly:  pickLimitWindow(24 * 30),
+		FiveHour: fiveHour,
+		Monthly:  monthly,
 	}
 
 	if booster, ok := data["boosterWallet"].(map[string]any); ok {
@@ -412,6 +426,39 @@ func normalizeUsageWindow(raw any) *UsageWindow {
 		Limit:     jsString(limitRaw),
 		Used:      jsString(usedRaw),
 		Remaining: jsString(remainingRaw),
+		ResetTime: &resetTime,
+	}
+}
+
+// normalizeMoonshotRatioWindow converts usages.used_ratio (0–1) into the
+// percentage-based UsageWindow shape. Proto3 JSON may omit a zero ratio.
+func normalizeMoonshotRatioWindow(raw any) *UsageWindow {
+	record, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	ratio := 0.0
+	if ratioRaw, exists := record["used_ratio"]; exists && ratioRaw != nil {
+		ratio, ok = jsNumber(ratioRaw)
+		if !ok || math.IsNaN(ratio) || math.IsInf(ratio, 0) {
+			return nil
+		}
+	}
+	resetRaw, hasReset := record["reset_time"]
+	if !hasReset || resetRaw == nil {
+		return nil
+	}
+
+	// Kimi's four-decimal ratio maps to a two-decimal percentage. Round before
+	// formatting so binary floating-point noise does not leak into the API.
+	used := math.Round(ratio*10000) / 100
+	remaining := math.Round((100-used)*100) / 100
+	resetTime := jsString(resetRaw)
+	return &UsageWindow{
+		Limit:     "100",
+		Used:      formatJSFloat(used),
+		Remaining: formatJSFloat(remaining),
 		ResetTime: &resetTime,
 	}
 }
