@@ -185,4 +185,27 @@ func TestMoonshotUsage(t *testing.T) {
 			t.Errorf("fiveHour = %+v, want nil", result.FiveHour)
 		}
 	})
+
+	t.Run("maps usages month total while keeping detailed 5h values", func(t *testing.T) {
+		body := `{"usage":{"limit":"100","remaining":"100","resetTime":"2026-12-25T09:59:01.641379Z"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"79","remaining":"21","resetTime":"2026-12-25T08:59:01.641379Z"}}],"usages":{"limit_5h":{"used_ratio":0.7919,"reset_time":"2026-12-25T08:59:00Z"},"limit_month_total":{"used_ratio":0.3239,"reset_time":"2026-12-30T09:59:16Z"},"limit_month_code":{"used_ratio":0.3202,"reset_time":"2026-12-30T09:59:16Z"}}}`
+
+		result, err := FetchMoonshotUsage(context.Background(), cannedHTTPDoer{body: body}, "test-key", usageURL)
+		if err != nil {
+			t.Fatalf("FetchMoonshotUsage: %v", err)
+		}
+		assertWindow(t, "fiveHour", result.FiveHour, "100", "79", "21", "2026-12-25T08:59:01.641379Z")
+		assertWindow(t, "weekly", result.Weekly, "100", "0", "100", "2026-12-25T09:59:01.641379Z")
+		assertWindow(t, "monthly", result.Monthly, "100", "32.39", "67.61", "2026-12-30T09:59:16Z")
+	})
+
+	t.Run("falls back to usages for 5h and month code", func(t *testing.T) {
+		body := `{"usages":{"limit_5h":{"used_ratio":0.7919,"reset_time":"2026-12-25T08:59:00Z"},"limit_month_code":{"used_ratio":0.3202,"reset_time":"2026-12-30T09:59:16Z"}}}`
+
+		result, err := FetchMoonshotUsage(context.Background(), cannedHTTPDoer{body: body}, "test-key", usageURL)
+		if err != nil {
+			t.Fatalf("FetchMoonshotUsage: %v", err)
+		}
+		assertWindow(t, "fiveHour", result.FiveHour, "100", "79.19", "20.81", "2026-12-25T08:59:00Z")
+		assertWindow(t, "monthly", result.Monthly, "100", "32.02", "67.98", "2026-12-30T09:59:16Z")
+	})
 }
