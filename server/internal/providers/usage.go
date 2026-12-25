@@ -284,9 +284,6 @@ func FetchMoonshotUsage(ctx context.Context, client HTTPDoer, apiKey, usageAPIUR
 		return UsageResult{}, err
 	}
 
-	// Top-level usage is the weekly quota (7-day window).
-	weekly := normalizeUsageWindow(data["usage"])
-
 	rawLimits, _ := data["limits"].([]any)
 	pickLimitWindow := func(hours float64) *UsageWindow {
 		for _, item := range rawLimits {
@@ -307,6 +304,8 @@ func FetchMoonshotUsage(ctx context.Context, client HTTPDoer, apiKey, usageAPIUR
 		return nil
 	}
 
+	// Kimi no longer exposes a weekly quota. Ignore the legacy top-level usage
+	// block rather than presenting its short reset window as a weekly window.
 	fiveHour := pickLimitWindow(5)
 	monthly := pickLimitWindow(24 * 30)
 	if usages, ok := data["usages"].(map[string]any); ok {
@@ -326,7 +325,6 @@ func FetchMoonshotUsage(ctx context.Context, client HTTPDoer, apiKey, usageAPIUR
 	result := UsageResult{
 		Provider: "moonshot",
 		FiveHour: fiveHour,
-		Weekly:   weekly,
 		Monthly:  monthly,
 	}
 
