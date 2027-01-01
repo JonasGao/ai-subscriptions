@@ -4,7 +4,7 @@ The provider management UI (`/providers`) is **read-only**: users can browse the
 
 ## Status
 
-Accepted
+Superseded by [ADR-0020](0020-configurable-providers-with-script-adapters.md). Delete this file once the read-only registry code it describes is gone.
 
 ## Context
 

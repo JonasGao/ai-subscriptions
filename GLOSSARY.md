@@ -118,12 +118,44 @@ _Avoid_: Absolute schedule creation, manual schedule input
 创建额度重置计划时选择基于偏移或直接输入的方式，两者分别适用于按剩余时长或按固定日期和时刻描述计划。见 ADR-0003。
 
 **提供商（Provider）**:
-提供 AI 服务的厂商，可提供一个或多个订阅方案并声明相应的用量、余额或模型查询能力。
+提供 AI 服务的厂商或站点，可提供一个或多个订阅方案。每个提供商声明支持的订阅类型、凭据表单结构和查询能力，可以是内置提供商或自定义提供商。见 ADR-0020。
 _Avoid_: Vendor, service
+
+**内置提供商（Built-in Provider）**:
+随应用带初始定义的提供商，用户可以修改、停用或删除，也可以恢复为初始定义。
+_Avoid_: 预定义提供商, default provider
+
+**自定义提供商（Custom Provider）**:
+用户自己创建的提供商，定义完全由用户维护。
+_Avoid_: 用户提供商, 自建 provider
 
 **订阅方案（Plan）**:
 提供商周期性订阅下的不同服务方案，订阅可选择其一；不同方案可有不同的额度或查询能力。见 ADR-0005。
 _Avoid_: 套餐, subscription tier
+
+**查询适配器（Query Adapter）**:
+实现某一项查询能力的部件，分为内置适配器和脚本适配器。提供商声明的每项用量、余额或模型查询能力都绑定一个查询适配器。见 ADR-0020。
+_Avoid_: handler, 查询插件, query plugin
+
+**内置适配器（Built-in Adapter）**:
+随应用一并提供、由程序实现的查询适配器，按名称被提供商或订阅方案引用，用于需要请求签名或令牌交换的厂商。
+_Avoid_: 内置 handler, 原生 provider
+
+**脚本适配器（Script Adapter）**:
+用户为某个提供商编写的查询适配器，一段脚本同时承担该提供商的用量查询和余额查询。站点没有查询接口时，由脚本完成登录并从站点的接口或页面中取得额度。
+_Avoid_: 自定义 handler, 插件脚本, 自定义查询
+
+**凭据（Credential）**:
+订阅访问提供商时使用的认证信息，例如 API Key、密钥对或用户名和密码，加密保存在订阅上。
+_Avoid_: 密钥, secret
+
+**凭据表单结构（Credential Schema）**:
+提供商对其凭据字段的声明：每个字段的键、标签、类型和是否必填。订阅表单按它录入凭据，查询适配器按它读取凭据。
+_Avoid_: 凭据模板, credential fields, 认证字段
+
+**脚本依赖（Script Dependency）**:
+脚本适配器使用的外部软件包，按提供商单独声明和安装，提供商之间互不共享。
+_Avoid_: node_modules, npm 包, 第三方库
 
 **标签（Tag）**:
 可复用、区分大小写的订阅描述符，可关联零条或多条 AI 订阅；未被使用的标签仍可保留。
@@ -147,6 +179,10 @@ _Avoid_: Category, label
 - **Balance + Top-up Entry → Current Top-up Batch**: 按先充先用估算时，账户合计余额映射到当前批次及其后的未耗尽记录
 - **Subscription → Model Query**: 两类订阅都可支持模型查询
 - **Provider / Plan → Model Query**: 提供商或订阅方案决定可查询的模型目录
+- **Provider → Subscription**: 提供商声明支持周期性订阅、一次性订阅或两者，订阅只能选用声明范围内的类型
+- **Provider → Query Adapter**: 提供商声明的每项查询能力绑定一个查询适配器，订阅方案可以覆盖所属提供商的内置适配器
+- **Provider → Credential Schema**: 提供商声明一个凭据表单结构，该提供商的订阅凭据按它组织
+- **Script Adapter → Script Dependency**: 脚本适配器可以使用所属提供商的脚本依赖
 - **Model Query ⊥ Query Cooldown**: 模型查询不触发查询冷却
 - **Usage Query / Balance Query → Query Cooldown**: 成功的用量查询或余额查询触发查询冷却
 - **Quota Window → Reset-Time Urgency Color**: 重置时间紧迫度颜色提示窗口接近重置的程度
