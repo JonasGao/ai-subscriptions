@@ -91,18 +91,41 @@ export interface SubscriptionFormData {
   tagNames?: string[];
 }
 
+export type QueryCapability = "usage" | "balance" | "models";
+
+/** CapabilityDeclaration declares a query capability and its bound adapter. */
+export interface CapabilityDeclaration {
+  supported: boolean;
+  adapter?: string;
+}
+
+export interface Capabilities {
+  usage: CapabilityDeclaration;
+  balance: CapabilityDeclaration;
+  models: CapabilityDeclaration;
+}
+
+/** PlanCapabilities overrides provider-level declarations for one plan. */
+export interface PlanCapabilities {
+  usage?: CapabilityDeclaration;
+  balance?: CapabilityDeclaration;
+  models?: CapabilityDeclaration;
+}
+
 export interface PlanDefinition {
   id: string;
   name: string;
   usageApiUrl?: string;
   modelsApiUrl?: string;
   modelsRequireCredentials?: boolean;
+  capabilities?: PlanCapabilities;
 }
 
 export interface CredentialField {
   key: string;
   label: string;
   type: "text" | "password";
+  required?: boolean;
 }
 
 export interface Provider {
@@ -116,6 +139,10 @@ export interface Provider {
   modelsRequireCredentials?: boolean;
   credentialFields?: CredentialField[];
   plans?: PlanDefinition[];
+  /** Declared subscription types; absent defaults to both. */
+  subscriptionTypes?: SubscriptionType[];
+  /** Declared query capabilities and their bound adapters (#53). */
+  capabilities?: Capabilities;
   /** False hides the provider from new subscription/tool options (#52). */
   enabled?: boolean;
   /** True for providers seeded from the built-in definitions (#52). */
@@ -134,8 +161,8 @@ export interface ProviderReference {
 }
 
 /**
- * EnrichedProvider is one /api/providers row: the static registry entry plus
- * capability flags and subscription/tool reference counts (ADR-0006).
+ * EnrichedProvider is one /api/providers row: the provider record plus
+ * derived capability flags and subscription/tool reference counts (ADR-0020).
  */
 export interface EnrichedProvider extends Provider {
   supportsBalanceQuery: boolean;

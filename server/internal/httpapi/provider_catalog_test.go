@@ -65,13 +65,13 @@ func TestProvidersRouteReadsDatabase(t *testing.T) {
 }
 
 func TestQueryRoutesReadDatabaseProviderRecords(t *testing.T) {
-	t.Run("usage route stops when the database plan has no usage endpoint", func(t *testing.T) {
+	t.Run("usage route stops when the database plan disables its usage declaration", func(t *testing.T) {
 		f := newSubscriptionQueryFixture(t, `{}`)
 		id := seedOneTimeSubscription(t, f, store.SubscriptionInput{
 			Provider: "moonshot", PlanID: "kimi-code", SubscriptionType: "recurring", BillingCycle: "monthly",
 			Credentials: f.encrypt(t, map[string]string{"apiKey": "key"}),
 		})
-		mustExec(t, f.db, `UPDATE provider_plans SET usage_api_url = '' WHERE provider_id = 'moonshot' AND id = 'kimi-code'`)
+		mustExec(t, f.db, `UPDATE provider_plans SET usage_supported = 0, usage_adapter = '' WHERE provider_id = 'moonshot' AND id = 'kimi-code'`)
 
 		rec := request(t, f.srv, http.MethodGet, "/api/subscriptions/"+id+"/usage", "", f.cookie)
 		if rec.Code != http.StatusBadRequest {
@@ -85,13 +85,13 @@ func TestQueryRoutesReadDatabaseProviderRecords(t *testing.T) {
 		}
 	})
 
-	t.Run("balance route stops when the database provider has no balance endpoint", func(t *testing.T) {
+	t.Run("balance route stops when the database provider has no balance declaration", func(t *testing.T) {
 		f := newSubscriptionQueryFixture(t, `{}`)
 		id := seedOneTimeSubscription(t, f, store.SubscriptionInput{
 			Provider: "deepseek", SubscriptionType: "one-time",
 			Credentials: f.encrypt(t, map[string]string{"apiKey": "key"}),
 		})
-		mustExec(t, f.db, `UPDATE providers SET balance_api_url = '' WHERE id = 'deepseek'`)
+		mustExec(t, f.db, `UPDATE providers SET balance_adapter = '' WHERE id = 'deepseek'`)
 
 		rec := request(t, f.srv, http.MethodGet, "/api/subscriptions/"+id+"/balance", "", f.cookie)
 		if rec.Code != http.StatusBadRequest {

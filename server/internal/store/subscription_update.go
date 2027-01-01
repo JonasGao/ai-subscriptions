@@ -78,6 +78,17 @@ func (s *Store) UpdateSubscription(id string, updates SubscriptionUpdates, tagNa
 			return nil, err
 		}
 		if existing != nil {
+			mergedProvider := existing.Provider
+			if updates.Provider != nil {
+				mergedProvider = *updates.Provider
+			}
+			mergedType := existing.SubscriptionType
+			if updates.SubscriptionType != nil {
+				mergedType = *updates.SubscriptionType
+			}
+			if err := s.validateSubscriptionType(mergedProvider, mergedType); err != nil {
+				return nil, err
+			}
 			planID := existing.PlanID
 			if updates.ClearPlanID {
 				planID = ""

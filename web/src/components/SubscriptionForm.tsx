@@ -8,6 +8,11 @@ import {
   type Component,
 } from "solid-js";
 import { createDialogFocus } from "../lib/dialogFocus";
+import {
+  resolveCapability,
+  resolveSubscriptionTypes,
+} from "../subscriptions/capabilities";
+import { resolveModelsRequireCredentials } from "../subscriptions/urls";
 import { TagInput } from "./TagInput";
 import { ResetScheduleConfig } from "./ResetScheduleConfig";
 import {
@@ -126,28 +131,50 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
   );
   const billingCycle = createMemo(() => formData().billingCycle ?? "monthly");
   const showCustomProvider = createMemo(() => formData().provider === "other");
-  const selectedPlan = createMemo(() =>
-    plans().find((plan) => plan.id === formData().planId)
-  );
   const credentialFields = createMemo<CredentialField[]>(
     () => providerConfig()?.credentialFields ?? []
   );
-  // Old form: the credential section shows only when the provider/plan exposes
-  // a query endpoint (balance, selected plan, the sole plan, or provider-wide
-  // usage for no explicit plan).
+  const supportedSubscriptionTypes = createMemo(() =>
+    resolveSubscriptionTypes(providerConfig())
+  );
+  // Keep the selected type inside the provider's declaration; switching to a
+  // provider (or async catalogue arrival) with a narrower declaration falls
+  // back to the first declared type.
+  createEffect(() => {
+    const allowed = supportedSubscriptionTypes();
+    if (!allowed.includes(formData().subscriptionType)) {
+      patch({ subscriptionType: allowed[0], planId: undefined });
+    }
+  });
+  // The credential section follows capability declarations: usage for
+  // recurring subscriptions, balance for one-time ones, plus model queries
+  // when credentials are required. Built-ins without declarations hide it.
   const hasQuerySupport = createMemo(() => {
     const provider = providerConfig();
     if (!provider) return false;
-    return Boolean(
-      provider.balanceApiUrl ||
-      selectedPlan()?.usageApiUrl ||
-      (plans().length === 1 && plans()[0].usageApiUrl) ||
-      (!formData().planId && provider.usageApiUrl)
+    const planId = formData().planId;
+    if (formData().subscriptionType === "one-time") {
+      if (resolveCapability(provider, planId, "balance")) return true;
+    } else if (resolveCapability(provider, planId, "usage")) {
+      return true;
+    }
+    return (
+      resolveCapability(provider, planId, "models") &&
+      resolveModelsRequireCredentials(provider, planId)
     );
   });
   const showCredentials = createMemo(
     () => hasQuerySupport() && credentialFields().length > 0
   );
+  const canTestConnection = createMemo(() => {
+    const provider = providerConfig();
+    if (!provider) return false;
+    const planId = formData().planId;
+    return (
+      resolveCapability(provider, planId, "usage") ||
+      resolveCapability(provider, planId, "balance")
+    );
+  });
   const hasExistingCredentials = createMemo(
     () => props.subscription?.hasCredentials === true
   );
@@ -200,11 +227,27 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
     });
   });
 
-  const patch = (values: Partial<SubscriptionFormData>) =>
+  function patch(values: Partial<SubscriptionFormData>) {
     setFormData((previous) => ({ ...previous, ...values }));
+  }
+
+  const missingRequiredCredentials = () => {
+    if (!showCredentials() || hasExistingCredentials()) return [];
+    const values = formData().credentials ?? {};
+    return credentialFields().filter(
+      (field) => field.required === true && !(values[field.key] ?? "").trim()
+    );
+  };
 
   const handleSubmit = async (event: SubmitEvent) => {
     event.preventDefault();
+    const missing = missingRequiredCredentials();
+    if (missing.length > 0) {
+      setError(
+        `请填写必填凭据：${missing.map((field) => field.label).join("、")}`
+      );
+      return;
+    }
     const pending = pendingTagInput().trim();
     const payload: SubscriptionFormData = {
       ...formData(),
@@ -380,8 +423,13 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
                   })
                 }
               >
-                <option value="recurring">周期性</option>
-                <option value="one-time">一次性</option>
+                <For each={supportedSubscriptionTypes()}>
+                  {(type) => (
+                    <option value={type}>
+                      {type === "recurring" ? "周期性" : "一次性"}
+                    </option>
+                  )}
+                </For>
               </select>
             </label>
 
@@ -566,7 +614,9 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
                           <span>{field.label}</span>
                           <input
                             id={`cred-${field.key}`}
-                            type="text"
+                            type={
+                              field.type === "password" ? "password" : "text"
+                            }
                             value={formData().credentials?.[field.key] ?? ""}
                             onInput={(event) =>
                               handleCredentialChange(
@@ -579,34 +629,41 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
                                 ? "已配置，留空保持不变"
                                 : `输入 ${field.label}`
                             }
+                            required={
+                              field.required === true &&
+                              !hasExistingCredentials()
+                            }
+                            aria-required={field.required === true}
                           />
                         </label>
                       )}
                     </For>
-                    <div class="credentials-test-row">
-                      <button
-                        type="button"
-                        class="credentials-test-button"
-                        onClick={handleTestConnection}
-                        disabled={testLoading()}
-                      >
-                        {testLoading() ? "测试中..." : "测试连接"}
-                      </button>
-                      <Show when={testResult()}>
-                        {(result) => (
-                          <span
-                            class="credential-test-result"
-                            classList={{
-                              "credential-test-ok": result().ok,
-                              "credential-test-error": !result().ok,
-                            }}
-                            role="status"
-                          >
-                            {result().message}
-                          </span>
-                        )}
-                      </Show>
-                    </div>
+                    <Show when={canTestConnection()}>
+                      <div class="credentials-test-row">
+                        <button
+                          type="button"
+                          class="credentials-test-button"
+                          onClick={handleTestConnection}
+                          disabled={testLoading()}
+                        >
+                          {testLoading() ? "测试中..." : "测试连接"}
+                        </button>
+                        <Show when={testResult()}>
+                          {(result) => (
+                            <span
+                              class="credential-test-result"
+                              classList={{
+                                "credential-test-ok": result().ok,
+                                "credential-test-error": !result().ok,
+                              }}
+                              role="status"
+                            >
+                              {result().message}
+                            </span>
+                          )}
+                        </Show>
+                      </div>
+                    </Show>
                   </div>
                 </Show>
               </div>

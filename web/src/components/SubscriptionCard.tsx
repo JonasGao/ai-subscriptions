@@ -17,8 +17,8 @@ import type {
 } from "../subscriptions/types";
 import { resolveStatus } from "../subscriptions/status";
 import { createSubscriptionQuery } from "../subscriptions/query";
+import { resolveCapability } from "../subscriptions/capabilities";
 import {
-  resolveModelsApiUrl,
   resolveModelsRequireCredentials,
   resolveQueryKind,
 } from "../subscriptions/urls";
@@ -233,11 +233,8 @@ export const SubscriptionCard: Component<SubscriptionCardProps> = (props) => {
       props.subscription.planId
     );
 
-  const canQueryModels = () => {
-    const provider = providerConfig();
-    if (!provider) return false;
-    return Boolean(resolveModelsApiUrl(provider, props.subscription.planId));
-  };
+  const canQueryModels = () =>
+    resolveCapability(providerConfig(), props.subscription.planId, "models");
 
   const modelsRequireCredentials = () => {
     const provider = providerConfig();

@@ -2,8 +2,11 @@
 // straight from the server (the old stack surfaced {error} verbatim).
 
 import type {
+  Capabilities,
+  CredentialField,
   Subscription,
   SubscriptionFormData,
+  SubscriptionType,
   Tag,
   Provider,
   ProviderReference,
@@ -77,6 +80,10 @@ export interface ProviderCreateInput {
   name: string;
   description?: string;
   website?: string;
+  subscriptionTypes?: SubscriptionType[];
+  credentialFields?: CredentialField[];
+  capabilities?: Capabilities;
+  modelsApiUrl?: string;
 }
 
 export interface ProviderUpdateInput {
@@ -84,6 +91,10 @@ export interface ProviderUpdateInput {
   description?: string;
   website?: string;
   enabled?: boolean;
+  subscriptionTypes?: SubscriptionType[];
+  credentialFields?: CredentialField[];
+  capabilities?: Capabilities;
+  modelsApiUrl?: string;
 }
 
 /** ProviderInUseError carries the records blocking a provider deletion. */
@@ -103,23 +114,57 @@ export class ProviderInUseError extends ApiError {
   }
 }
 
-export function createProvider(input: ProviderCreateInput): Promise<Provider> {
-  return requestJSON<Provider>("/api/providers", {
+/**
+ * ProviderSubscriptionConflictError is raised when narrowing a provider's
+ * subscription types would orphan existing subscriptions; it lists them.
+ */
+export class ProviderSubscriptionConflictError extends ApiError {
+  readonly subscriptions: ProviderReference[];
+
+  constructor(message: string, subscriptions: ProviderReference[]) {
+    super(message, 409);
+    this.name = "ProviderSubscriptionConflictError";
+    this.subscriptions = subscriptions;
+  }
+}
+
+export function createProvider(
+  input: ProviderCreateInput
+): Promise<EnrichedProvider> {
+  return requestJSON<EnrichedProvider>("/api/providers", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 }
 
-export function updateProvider(
+export async function updateProvider(
   id: string,
   updates: ProviderUpdateInput
-): Promise<Provider> {
-  return requestJSON<Provider>(`/api/providers/${encodeURIComponent(id)}`, {
+): Promise<EnrichedProvider> {
+  const res = await fetch(`/api/providers/${encodeURIComponent(id)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(updates),
   });
+  if (!res.ok) {
+    let message = `请求失败（${res.status}）`;
+    let body: {
+      error?: string;
+      subscriptions?: ProviderReference[];
+    } | null = null;
+    try {
+      body = await res.json();
+      if (body?.error) message = body.error;
+    } catch {
+      // Non-JSON error bodies keep the status-based message.
+    }
+    if (body && Array.isArray(body.subscriptions)) {
+      throw new ProviderSubscriptionConflictError(message, body.subscriptions);
+    }
+    throw new ApiError(message, res.status);
+  }
+  return (await res.json()) as EnrichedProvider;
 }
 
 export function restoreProvider(id: string): Promise<Provider> {

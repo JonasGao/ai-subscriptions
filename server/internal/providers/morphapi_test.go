@@ -262,10 +262,10 @@ func TestMorphAPICapabilities(t *testing.T) {
 	if !ok {
 		t.Fatal("morphapi missing from registry")
 	}
-	if !SupportsUsageQuery("morphapi") {
+	if !SupportsUsageQuery(provider) {
 		t.Error("SupportsUsageQuery(morphapi) = false, want true")
 	}
-	if !SupportsBalanceQuery("morphapi") {
+	if !SupportsBalanceQuery(provider) {
 		t.Error("SupportsBalanceQuery(morphapi) = false, want true")
 	}
 	if !SupportsModelsQuery(provider) {

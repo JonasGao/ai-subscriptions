@@ -70,22 +70,17 @@ func handleSubscriptionUsage(opts Options) http.HandlerFunc {
 			return
 		}
 		provider, ok := opts.providerByID(sub.Provider)
-		if !ok || providers.ResolveUsageAPIURL(provider, sub.PlanID) == "" {
+		if !ok {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Usage query not supported for %s", sub.Provider))
 			return
 		}
-		handlerKey := providers.ResolveUsageHandlerKey(sub.Provider, sub.PlanID)
-		if !providers.HasUsageHandler(handlerKey) {
-			writeError(w, http.StatusBadRequest, "Unsupported provider")
+		resolver := providers.NewAdapterResolver(opts.providerHTTP())
+		resolved, ok := resolver.Resolve(provider, sub.PlanID, providers.CapabilityUsage)
+		if !ok || resolved.Usage == nil {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("Usage query not supported for %s", sub.Provider))
 			return
 		}
-		handler := providers.UsageHandlers(opts.providerHTTP())[handlerKey]
-		if handler == nil {
-			// Defensive: every registered key has a handler body as of #33.
-			// Report the handler-failure family rather than "unsupported".
-			writeError(w, http.StatusBadGateway, "Usage query failed")
-			return
-		}
+		handler := resolved.Usage
 		if sub.Credentials == "" {
 			writeError(w, http.StatusBadRequest, "Credentials are not configured for this subscription")
 			return
@@ -146,15 +141,17 @@ func handleSubscriptionBalance(opts Options) http.HandlerFunc {
 			return
 		}
 		provider, ok := opts.providerByID(sub.Provider)
-		if !ok || provider.BalanceAPIURL == "" {
+		if !ok {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Balance query not supported for %s", sub.Provider))
 			return
 		}
-		handler := providers.BalanceHandlers(opts.providerHTTP())[sub.Provider]
-		if handler == nil {
-			writeError(w, http.StatusBadRequest, "Unsupported provider")
+		resolver := providers.NewAdapterResolver(opts.providerHTTP())
+		resolved, ok := resolver.Resolve(provider, sub.PlanID, providers.CapabilityBalance)
+		if !ok || resolved.Balance == nil {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("Balance query not supported for %s", sub.Provider))
 			return
 		}
+		handler := resolved.Balance
 		if sub.Credentials == "" {
 			writeError(w, http.StatusBadRequest, "Credentials are not configured for this subscription")
 			return
@@ -210,11 +207,13 @@ func handleSubscriptionModels(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Model query not supported for %s", sub.Provider))
 			return
 		}
-		handler, _, resolved := providers.ResolveModelsHandler(provider, sub.PlanID, opts.providerHTTP())
-		if !resolved {
+		resolver := providers.NewAdapterResolver(opts.providerHTTP())
+		resolvedAdapter, resolved := resolver.Resolve(provider, sub.PlanID, providers.CapabilityModels)
+		if !resolved || resolvedAdapter.Models == nil {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Model query not supported for %s", sub.Provider))
 			return
 		}
+		handler := resolvedAdapter.Models
 		if providers.ResolveModelsRequireCredentials(provider, sub.PlanID) && sub.Credentials == "" {
 			writeError(w, http.StatusBadRequest, "Credentials are not configured for this subscription")
 			return

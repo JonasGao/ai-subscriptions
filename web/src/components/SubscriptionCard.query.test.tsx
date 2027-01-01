@@ -65,22 +65,46 @@ const providers: Provider[] = [
     name: "月之暗面",
     balanceApiUrl: "https://api.moonshot.cn/v1/users/me/balance",
     modelsApiUrl: "https://api.moonshot.cn/v1/models",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "moonshot:kimi-code" },
+      balance: { supported: true, adapter: "moonshot" },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: true,
     plans: [
       {
         id: "kimi-code",
         name: "Kimi Code",
         usageApiUrl: "https://api.kimi.com/coding/v1/usages",
+        capabilities: {
+          usage: { supported: true, adapter: "moonshot:kimi-code" },
+        },
       },
     ],
   },
   {
     id: "fangzhou",
     name: "火山方舟",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "fangzhou:codingplan" },
+      balance: { supported: false },
+      models: { supported: true, adapter: "fangzhou" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: true,
     plans: [
       {
         id: "codingplan",
         name: "Coding Plan",
         usageApiUrl: "https://open.volcengineapi.com/open/GetCodingPlanUsage",
+        capabilities: {
+          usage: { supported: true, adapter: "fangzhou:codingplan" },
+        },
       },
     ],
   },
@@ -89,8 +113,58 @@ const providers: Provider[] = [
     name: "OpenRouter",
     balanceApiUrl: "https://openrouter.ai/api/v1/credits",
     modelsApiUrl: "https://openrouter.ai/api/v1/models",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: true, adapter: "openrouter" },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: true,
   },
-  { id: "anthropic", name: "Anthropic" },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: false },
+      models: { supported: false },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: false,
+  },
+  {
+    id: "url-only",
+    name: "仅 URL",
+    balanceApiUrl: "https://url-only.example/balance",
+    usageApiUrl: "https://url-only.example/usage",
+    modelsApiUrl: "https://url-only.example/models",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: false },
+      models: { supported: false },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: false,
+  },
+  {
+    id: "no-url-capable",
+    name: "无 URL 但声明能力",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "dddai" },
+      balance: { supported: true, adapter: "dddai" },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: true,
+  },
 ];
 
 function renderCard(sub: Subscription) {
@@ -792,6 +866,40 @@ describe("SubscriptionCard one-time quota column", () => {
     );
 
     expect(result.queryByRole("progressbar")).toBeNull();
+  });
+});
+
+describe("SubscriptionCard declaration-driven query affordances", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("hides the quota button when URLs exist but capabilities are undeclared", () => {
+    const { result } = renderCard(
+      makeSubscription({ provider: "url-only", subscriptionType: "recurring" })
+    );
+    expect(result.queryByRole("button", { name: /额度/ })).toBeNull();
+  });
+
+  it("shows the query button from declarations even without endpoint URLs", () => {
+    const { result } = renderCard(
+      makeSubscription({
+        provider: "no-url-capable",
+        subscriptionType: "recurring",
+      })
+    );
+    expect(result.getByRole("button", { name: /额度/ })).toBeTruthy();
+  });
+
+  it("does not auto-query on mount when the capability is undeclared", async () => {
+    const mockFetch = stubQueries();
+    renderCard(
+      makeSubscription({ provider: "url-only", subscriptionType: "recurring" })
+    );
+    await settle();
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });
 

@@ -97,13 +97,11 @@ func ResolveUsageHandlerKey(provider, planID string) string {
 	return provider
 }
 
-// usageHandlerKeys is the static registration key set of
-// lib/providers/index.ts usageHandlers. Until capability declarations land
-// (#53) the capability flags derive from this set (ADR-0020). Every registered
-// key now has an implemented handler body
-// (#28/#31/#32/#33); the split between this set and UsageHandlers remains so a
-// route lookup for an unimplemented key reports a handler failure rather than
-// "unsupported".
+// usageHandlerKeys is the static registration key set of the built-in usage
+// adapters (ADR-0020). Since #53 capability flags derive from provider
+// declarations; this set stays as the legacy key-list guard used by the
+// registration tests. Every registered key has an implemented handler body
+// (#28/#31/#32/#33).
 func usageHandlerKeys() []string {
 	return []string{
 		"moonshot:kimi-code",

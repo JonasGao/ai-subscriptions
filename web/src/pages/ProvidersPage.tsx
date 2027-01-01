@@ -13,16 +13,27 @@ import {
   fetchProviderRegistry,
   fetchUnregisteredProviders,
   ProviderInUseError,
+  ProviderSubscriptionConflictError,
   restoreProvider,
   updateProvider,
 } from "../subscriptions/api";
+import { resolveSubscriptionTypes } from "../subscriptions/capabilities";
 import type {
+  Capabilities,
   CredentialField,
   EnrichedProvider,
   PlanDefinition,
   ProviderReference,
+  SubscriptionType,
   UnregisteredProviderName,
 } from "../subscriptions/types";
+
+const SUBSCRIPTION_TYPE_LABELS: Record<SubscriptionType, string> = {
+  recurring: "周期性",
+  "one-time": "一次性",
+};
+
+const ALL_SUBSCRIPTION_TYPES: SubscriptionType[] = ["recurring", "one-time"];
 
 /** UrlRow renders one labelled external link, or nothing when absent. */
 const UrlRow: Component<{ label: string; url?: string }> = (props) => (
@@ -45,7 +56,8 @@ const CredentialFields: Component<{ fields: CredentialField[] }> = (props) => (
           {(field) => (
             <span class="provider-field">
               {field.label}（{field.key} ·{" "}
-              {field.type === "password" ? "密码" : "文本"}）
+              {field.type === "password" ? "密码" : "文本"}
+              {field.required ? " · 必填" : ""}）
             </span>
           )}
         </For>
@@ -125,6 +137,12 @@ const ProviderCard: Component<ProviderCardProps> = (props) => (
       {props.provider.subscriptionCount} 个订阅 · {props.provider.toolCount}{" "}
       个工具
     </p>
+    <p class="provider-types">
+      订阅类型：
+      {resolveSubscriptionTypes(props.provider)
+        .map((type) => SUBSCRIPTION_TYPE_LABELS[type] ?? type)
+        .join("、")}
+    </p>
 
     <Show when={props.provider.website}>
       <p class="provider-url provider-website">
@@ -193,6 +211,10 @@ interface ProviderFormValues {
   name: string;
   description: string;
   website: string;
+  subscriptionTypes: SubscriptionType[];
+  credentialFields?: CredentialField[];
+  capabilities?: Capabilities;
+  modelsApiUrl?: string;
 }
 
 interface ProviderFormDialogProps {
@@ -204,29 +226,100 @@ interface ProviderFormDialogProps {
 }
 
 const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
+  // Capture the initial props once: the dialog is mounted per open and the
+  // parent passes them through a <Show> accessor that goes stale on close.
+  const mode = props.mode;
+  const editingProvider = props.provider;
+  const initialName = props.initialName;
+  const isBuiltin = () =>
+    mode === "edit" && editingProvider?.isBuiltin === true;
   const [formID, setFormID] = createSignal("");
   const [formName, setFormName] = createSignal(
-    props.mode === "edit"
-      ? (props.provider?.name ?? "")
-      : (props.initialName ?? "")
+    mode === "edit" ? (editingProvider?.name ?? "") : (initialName ?? "")
   );
   const [formDescription, setFormDescription] = createSignal(
-    props.provider?.description ?? ""
+    editingProvider?.description ?? ""
   );
   const [formWebsite, setFormWebsite] = createSignal(
-    props.provider?.website ?? ""
+    editingProvider?.website ?? ""
+  );
+  const [formSubscriptionTypes, setFormSubscriptionTypes] = createSignal<
+    SubscriptionType[]
+  >(
+    mode === "edit"
+      ? resolveSubscriptionTypes(editingProvider)
+      : [...ALL_SUBSCRIPTION_TYPES]
+  );
+  const [formCredentialFields, setFormCredentialFields] = createSignal<
+    CredentialField[]
+  >(
+    (editingProvider?.credentialFields ?? []).map((field) => ({
+      ...field,
+      required: field.required === true,
+    }))
+  );
+  const [formModelsApiUrl, setFormModelsApiUrl] = createSignal(
+    mode === "edit" && !isBuiltin() ? (editingProvider?.modelsApiUrl ?? "") : ""
+  );
+  const [formUsageSupported, setFormUsageSupported] = createSignal(
+    mode === "edit" && !isBuiltin()
+      ? editingProvider?.capabilities?.usage?.supported === true
+      : false
+  );
+  const [formBalanceSupported, setFormBalanceSupported] = createSignal(
+    mode === "edit" && !isBuiltin()
+      ? editingProvider?.capabilities?.balance?.supported === true
+      : false
   );
   const [error, setError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
 
   const dialogFocus = createDialogFocus(() => props.onClose());
 
+  const toggleSubscriptionType = (type: SubscriptionType, checked: boolean) => {
+    setFormSubscriptionTypes((previous) =>
+      checked
+        ? previous.includes(type)
+          ? previous
+          : [...previous, type]
+        : previous.filter((item) => item !== type)
+    );
+  };
+
+  const updateCredentialField = (
+    index: number,
+    patchField: Partial<CredentialField>
+  ) => {
+    setFormCredentialFields((previous) =>
+      previous.map((field, position) =>
+        position === index ? { ...field, ...patchField } : field
+      )
+    );
+  };
+
+  const addCredentialField = () => {
+    setFormCredentialFields((previous) => [
+      ...previous,
+      { key: "", label: "", type: "text", required: false },
+    ]);
+  };
+
+  const removeCredentialField = (index: number) => {
+    setFormCredentialFields((previous) =>
+      previous.filter((_, position) => position !== index)
+    );
+  };
+
+  const adapterFor = (capability: "usage" | "balance"): string | undefined => {
+    const declared = editingProvider?.capabilities?.[capability]?.adapter;
+    return declared || "script";
+  };
+
   const handleSubmit = async (event: Event) => {
     event.preventDefault();
-    const id =
-      props.mode === "edit" ? (props.provider?.id ?? "") : formID().trim();
+    const id = mode === "edit" ? (editingProvider?.id ?? "") : formID().trim();
     const name = formName().trim();
-    if (props.mode === "create" && !id) {
+    if (mode === "create" && !id) {
       setError("请输入提供商 ID");
       return;
     }
@@ -234,19 +327,56 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
       setError("请输入提供商名称");
       return;
     }
+    const subscriptionTypes = ALL_SUBSCRIPTION_TYPES.filter((type) =>
+      formSubscriptionTypes().includes(type)
+    );
+    if (subscriptionTypes.length === 0) {
+      setError("请至少选择一种订阅类型");
+      return;
+    }
+    const values: ProviderFormValues = {
+      id,
+      name,
+      description: formDescription().trim(),
+      website: formWebsite().trim(),
+      subscriptionTypes,
+    };
+    if (!isBuiltin()) {
+      values.credentialFields = formCredentialFields().map((field) => ({
+        key: field.key.trim(),
+        label: field.label.trim(),
+        type: field.type,
+        required: field.required === true,
+      }));
+      values.modelsApiUrl = formModelsApiUrl().trim();
+      values.capabilities = {
+        usage: {
+          supported: formUsageSupported(),
+          adapter: formUsageSupported() ? adapterFor("usage") : "",
+        },
+        balance: {
+          supported: formBalanceSupported(),
+          adapter: formBalanceSupported() ? adapterFor("balance") : "",
+        },
+        models: { supported: false },
+      };
+    }
     setSubmitting(true);
     setError(null);
     try {
-      await props.onSubmit({
-        id,
-        name,
-        description: formDescription().trim(),
-        website: formWebsite().trim(),
-      });
+      await props.onSubmit(values);
     } catch (submitError) {
-      setError(
-        submitError instanceof Error ? submitError.message : "保存提供商失败"
-      );
+      if (submitError instanceof ProviderSubscriptionConflictError) {
+        setError(
+          `订阅类型声明与以下订阅冲突：${submitError.subscriptions
+            .map((item) => item.name)
+            .join("、")}`
+        );
+      } else {
+        setError(
+          submitError instanceof Error ? submitError.message : "保存提供商失败"
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -258,18 +388,18 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
         class="dialog"
         role="dialog"
         aria-modal="true"
-        aria-label={props.mode === "create" ? "新建提供商" : "编辑提供商"}
+        aria-label={mode === "create" ? "新建提供商" : "编辑提供商"}
         tabindex="-1"
         ref={dialogFocus.ref}
         onKeyDown={dialogFocus.onKeyDown}
       >
-        <h2>{props.mode === "create" ? "新建提供商" : "编辑提供商"}</h2>
-        <Show when={props.mode === "edit" && props.provider}>
-          <p class="provider-id">ID：{props.provider?.id}</p>
+        <h2>{mode === "create" ? "新建提供商" : "编辑提供商"}</h2>
+        <Show when={mode === "edit" && editingProvider}>
+          <p class="provider-id">ID：{editingProvider?.id}</p>
         </Show>
         <form onSubmit={(event) => void handleSubmit(event)} autocomplete="off">
           <div class="form-grid">
-            <Show when={props.mode === "create"}>
+            <Show when={mode === "create"}>
               <label for="provider-id">
                 <span>ID *</span>
                 <input
@@ -315,6 +445,150 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 autocomplete="off"
               />
             </label>
+
+            <div class="form-field-wide">
+              <span class="form-label">订阅类型 *</span>
+              <div class="checkbox-row">
+                <For each={ALL_SUBSCRIPTION_TYPES}>
+                  {(type) => (
+                    <label class="checkbox-chip">
+                      <input
+                        type="checkbox"
+                        checked={formSubscriptionTypes().includes(type)}
+                        onChange={(event) =>
+                          toggleSubscriptionType(
+                            type,
+                            event.currentTarget.checked
+                          )
+                        }
+                      />
+                      {SUBSCRIPTION_TYPE_LABELS[type]}
+                    </label>
+                  )}
+                </For>
+              </div>
+            </div>
+
+            <Show when={isBuiltin()}>
+              <p class="provider-readonly-note form-field-wide">
+                凭据字段、订阅方案和查询能力由内置实现定义，只读展示。
+              </p>
+            </Show>
+
+            <Show when={!isBuiltin()}>
+              <div class="form-field-wide">
+                <span class="form-label">查询能力</span>
+                <div class="checkbox-row">
+                  <label class="checkbox-chip">
+                    <input
+                      type="checkbox"
+                      checked={formUsageSupported()}
+                      onChange={(event) =>
+                        setFormUsageSupported(event.currentTarget.checked)
+                      }
+                    />
+                    支持用量查询
+                  </label>
+                  <label class="checkbox-chip">
+                    <input
+                      type="checkbox"
+                      checked={formBalanceSupported()}
+                      onChange={(event) =>
+                        setFormBalanceSupported(event.currentTarget.checked)
+                      }
+                    />
+                    支持余额查询
+                  </label>
+                </div>
+                <p class="form-hint">
+                  用量和余额查询使用该提供商的脚本适配器；填写模型列表地址后自动支持模型查询。
+                </p>
+              </div>
+
+              <label for="provider-models-url" class="form-field-wide">
+                <span>模型查询 API（OpenAI 兼容）</span>
+                <input
+                  id="provider-models-url"
+                  value={formModelsApiUrl()}
+                  onInput={(event) =>
+                    setFormModelsApiUrl(event.currentTarget.value)
+                  }
+                  placeholder="https://example.com/v1/models"
+                  autocomplete="off"
+                />
+              </label>
+
+              <div class="form-field-wide provider-credential-editor">
+                <div class="form-label-row">
+                  <span class="form-label">凭据字段</span>
+                  <button
+                    type="button"
+                    class="ghost"
+                    onClick={addCredentialField}
+                  >
+                    添加凭据字段
+                  </button>
+                </div>
+                <For each={formCredentialFields()}>
+                  {(field, index) => (
+                    <div class="provider-credential-row">
+                      <input
+                        aria-label="字段键"
+                        placeholder="字段键"
+                        value={field.key}
+                        onInput={(event) =>
+                          updateCredentialField(index(), {
+                            key: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <input
+                        aria-label="字段标签"
+                        placeholder="字段标签"
+                        value={field.label}
+                        onInput={(event) =>
+                          updateCredentialField(index(), {
+                            label: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <select
+                        aria-label="字段类型"
+                        value={field.type}
+                        onChange={(event) =>
+                          updateCredentialField(index(), {
+                            type: event.currentTarget.value as
+                              "text" | "password",
+                          })
+                        }
+                      >
+                        <option value="text">文本</option>
+                        <option value="password">密码</option>
+                      </select>
+                      <label class="checkbox-chip">
+                        <input
+                          type="checkbox"
+                          checked={field.required === true}
+                          onChange={(event) =>
+                            updateCredentialField(index(), {
+                              required: event.currentTarget.checked,
+                            })
+                          }
+                        />
+                        必填
+                      </label>
+                      <button
+                        type="button"
+                        class="ghost"
+                        onClick={() => removeCredentialField(index())}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
           </div>
           <Show when={error()}>
             <p class="form-error" role="alert">
@@ -326,7 +600,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
               取消
             </button>
             <button type="submit" disabled={submitting()}>
-              {props.mode === "create" ? "创建" : "保存"}
+              {mode === "create" ? "创建" : "保存"}
             </button>
           </div>
         </form>
@@ -400,6 +674,25 @@ export const ProvidersPage: Component = () => {
     setDialog({ mode: "edit", provider });
   };
 
+  const normalizedEnriched = (
+    provider: Partial<EnrichedProvider>
+  ): EnrichedProvider => ({
+    id: provider.id ?? "",
+    name: provider.name ?? "",
+    ...provider,
+    supportsBalanceQuery:
+      provider.supportsBalanceQuery ??
+      provider.capabilities?.balance?.supported === true,
+    supportsUsageQuery:
+      provider.supportsUsageQuery ??
+      provider.capabilities?.usage?.supported === true,
+    supportsModelsQuery:
+      provider.supportsModelsQuery ??
+      provider.capabilities?.models?.supported === true,
+    subscriptionCount: provider.subscriptionCount ?? 0,
+    toolCount: provider.toolCount ?? 0,
+  });
+
   const handleSubmit = async (values: ProviderFormValues) => {
     const current = dialog();
     if (!current) return;
@@ -409,27 +702,31 @@ export const ProvidersPage: Component = () => {
         name: values.name,
         description: values.description,
         website: values.website,
+        subscriptionTypes: values.subscriptionTypes,
+        credentialFields: values.credentialFields ?? [],
+        capabilities: values.capabilities,
+        modelsApiUrl: values.modelsApiUrl ?? "",
       });
       setProviders((previous) => [
         ...(previous ?? []),
-        {
-          ...created,
-          supportsBalanceQuery: false,
-          supportsUsageQuery: false,
-          supportsModelsQuery: false,
-          subscriptionCount: 0,
-          toolCount: 0,
-        },
+        normalizedEnriched(created),
       ]);
     } else {
-      const updated = await updateProvider(current.provider.id, {
+      const updates: Record<string, unknown> = {
         name: values.name,
         description: values.description,
         website: values.website,
-      });
+        subscriptionTypes: values.subscriptionTypes,
+      };
+      if (current.provider.isBuiltin !== true) {
+        updates.credentialFields = values.credentialFields ?? [];
+        updates.capabilities = values.capabilities;
+        updates.modelsApiUrl = values.modelsApiUrl ?? "";
+      }
+      const updated = await updateProvider(current.provider.id, updates);
       replaceProvider(current.provider.id, (provider) => ({
         ...provider,
-        ...updated,
+        ...normalizedEnriched({ ...provider, ...updated }),
       }));
     }
     setDialog(null);

@@ -39,30 +39,65 @@ const providers: Provider[] = [
     name: "DeepSeek",
     balanceApiUrl: "https://api.deepseek.com/user/balance",
     modelsApiUrl: "https://api.deepseek.com/models",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: true, adapter: "deepseek" },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: true,
   },
   {
     id: "moonshot",
     name: "月之暗面",
     balanceApiUrl: "https://api.moonshot.cn/v1/users/me/balance",
     modelsApiUrl: "https://api.moonshot.cn/v1/models",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "moonshot:kimi-code" },
+      balance: { supported: true, adapter: "moonshot" },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: true,
     plans: [
       {
         id: "kimi-code",
         name: "Kimi Code",
         usageApiUrl: "https://api.kimi.com/coding/v1/usages",
         modelsApiUrl: "https://api.kimi.com/coding/v1/models",
+        capabilities: {
+          usage: { supported: true, adapter: "moonshot:kimi-code" },
+          models: { supported: true, adapter: "openai-compatible" },
+        },
       },
     ],
   },
   {
     id: "alibaba",
     name: "阿里云百炼",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "alibaba:token-plan" },
+      balance: { supported: false },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: true,
     plans: [
       {
         id: "coding-plan",
         name: "Coding Plan",
         modelsApiUrl: "https://coding.dashscope.aliyuncs.com/v1/models",
         modelsRequireCredentials: false,
+        capabilities: {
+          usage: { supported: false },
+          models: { supported: true, adapter: "openai-compatible" },
+        },
       },
       {
         id: "token-plan",
@@ -71,10 +106,40 @@ const providers: Provider[] = [
           "https://modelstudio.cn-beijing.aliyuncs.com/tokenplan/subscription/seat-detail",
         modelsApiUrl:
           "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/models",
+        capabilities: {
+          usage: { supported: true, adapter: "alibaba:token-plan" },
+          models: { supported: true, adapter: "openai-compatible" },
+        },
       },
     ],
   },
-  { id: "anthropic", name: "Anthropic" },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: false },
+      models: { supported: false },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: false,
+  },
+  {
+    id: "url-only",
+    name: "仅 URL",
+    modelsApiUrl: "https://url-only.example/models",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: false },
+      models: { supported: false },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: false,
+  },
 ];
 
 function renderCard(sub: Subscription) {
@@ -137,6 +202,53 @@ describe("SubscriptionCard model button", () => {
     const { result } = renderCard(
       makeSubscription({ provider: "anthropic", hasCredentials: true })
     );
+    expect(result.queryByRole("button", { name: /模型/ })).toBeNull();
+  });
+  it("hides model button when modelsApiUrl exists but the capability is not declared", () => {
+    const { result } = renderCard(
+      makeSubscription({ provider: "url-only", hasCredentials: true })
+    );
+    expect(result.queryByRole("button", { name: /模型/ })).toBeNull();
+  });
+
+  it("hides model button when the plan override disables models", () => {
+    const planDisabledProviders: Provider[] = [
+      {
+        id: "plan-disabled",
+        name: "Plan Disabled",
+        subscriptionTypes: ["recurring"],
+        capabilities: {
+          usage: { supported: true, adapter: "dddai" },
+          balance: { supported: false },
+          models: { supported: true, adapter: "openai-compatible" },
+        },
+        supportsUsageQuery: true,
+        supportsBalanceQuery: false,
+        supportsModelsQuery: true,
+        plans: [
+          {
+            id: "no-models",
+            name: "No Models",
+            modelsApiUrl: "https://example.com/models",
+            capabilities: { models: { supported: false } },
+          },
+        ],
+      },
+    ];
+    const result = render(() => (
+      <SubscriptionCard
+        subscription={makeSubscription({
+          provider: "plan-disabled",
+          planId: "no-models",
+          subscriptionType: "recurring",
+          hasCredentials: true,
+        })}
+        providers={planDisabledProviders}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onStatusChange={vi.fn()}
+      />
+    ));
     expect(result.queryByRole("button", { name: /模型/ })).toBeNull();
   });
 
@@ -204,7 +316,9 @@ describe("SubscriptionCard model button", () => {
   it("does NOT auto-fetch models on mount", async () => {
     const mockFetch = stubModels(["gpt-4"]);
 
-    renderCard(makeSubscription({ provider: "deepseek", hasCredentials: true }));
+    renderCard(
+      makeSubscription({ provider: "deepseek", hasCredentials: true })
+    );
 
     await waitFor(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(mockFetch).not.toHaveBeenCalledWith(

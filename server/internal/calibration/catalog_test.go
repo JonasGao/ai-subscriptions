@@ -34,9 +34,9 @@ func TestAlignResetTimesReadsDatabaseProviderRecords(t *testing.T) {
 		sub.Credentials = encrypted
 	}))
 	if _, err := data.DB().Exec(
-		`UPDATE provider_plans SET usage_api_url = '' WHERE provider_id = 'moonshot' AND id = 'kimi-code'`,
+		`UPDATE provider_plans SET usage_supported = 0, usage_adapter = '' WHERE provider_id = 'moonshot' AND id = 'kimi-code'`,
 	); err != nil {
-		t.Fatalf("clear usage URL: %v", err)
+		t.Fatalf("disable usage declaration: %v", err)
 	}
 	client := &stubHTTP{body: moonshotUsageBody}
 	service := New(data, crypto.New("test-secret"), client)
@@ -45,7 +45,7 @@ func TestAlignResetTimesReadsDatabaseProviderRecords(t *testing.T) {
 		t.Fatalf("AlignResetTimes: %v", err)
 	}
 	if client.requests != 0 {
-		t.Fatalf("outbound requests = %d, want 0 after database URL removal", client.requests)
+		t.Fatalf("outbound requests = %d, want 0 after database declaration removal", client.requests)
 	}
 	assertUnchanged(t, data)
 }
@@ -64,9 +64,9 @@ func TestAlignResetTimesConsultsInjectedProviderCatalog(t *testing.T) {
 	}))
 	client := &stubHTTP{body: moonshotUsageBody}
 	service := New(data, crypto.New("test-secret"), client)
-	// The database has a valid moonshot usage URL; the injected catalogue
-	// reports a provider with no URL, so a skipped fetch proves calibration
-	// reads providers through the injected seam.
+	// The database has a valid moonshot usage declaration; the injected
+	// catalogue reports a provider with no declarations, so a skipped fetch
+	// proves calibration reads providers through the injected seam.
 	service.Catalog = stubProviderCatalog{
 		provider: providers.Provider{ID: "moonshot", Name: "No URL"},
 		ok:       true,

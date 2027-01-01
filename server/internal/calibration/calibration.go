@@ -91,6 +91,7 @@ func (s *Service) AlignResetTimes(ctx context.Context, triggers []model.ResetTic
 // defaultFetch ports computeCandidatesForSub: preconditions first (credentials,
 // then usage-handler resolution), then one provider call. Every skip only logs.
 func (s *Service) defaultFetch(cipher *crypto.Cipher, client providers.HTTPDoer) UsageFetcher {
+	resolver := providers.NewAdapterResolver(client)
 	return func(ctx context.Context, sub model.Subscription) (providers.UsageResult, bool) {
 		if sub.Credentials == "" {
 			skip(sub, "no credentials", "")
@@ -105,20 +106,16 @@ func (s *Service) defaultFetch(cipher *crypto.Cipher, client providers.HTTPDoer)
 		if s.Catalog != nil {
 			provider, ok = s.Catalog.ProviderByID(sub.Provider)
 		}
-		if !ok || providers.ResolveUsageAPIURL(provider, sub.PlanID) == "" {
-			skip(sub, "no usage API URL", "")
-			return providers.UsageResult{}, false
-		}
-		handlerKey := providers.ResolveUsageHandlerKey(sub.Provider, sub.PlanID)
-		if !providers.HasUsageHandler(handlerKey) {
+		if !ok {
 			skip(sub, "no handler", "")
 			return providers.UsageResult{}, false
 		}
-		handler := providers.UsageHandlers(client)[handlerKey]
-		if handler == nil {
+		resolved, resolvedOK := resolver.Resolve(provider, sub.PlanID, providers.CapabilityUsage)
+		if !resolvedOK || resolved.Usage == nil {
 			skip(sub, "no handler", "")
 			return providers.UsageResult{}, false
 		}
+		handler := resolved.Usage
 
 		credentials := cipher.DecryptCredentials(sub.Credentials)
 		if len(credentials) == 0 {

@@ -67,22 +67,23 @@ func decodeProviderTestBody(r *http.Request) (provider, planID string, credentia
 func (opts Options) testProviderConnection(ctx context.Context, provider, planID string, credentials map[string]string) (providers.ConnectionResult, int, string) {
 	// The provider record in the database decides whether the id is known;
 	// unknown/tombstoned providers are unsupported (ADR-0020).
-	if _, ok := opts.providerByID(provider); !ok {
+	providerRecord, ok := opts.providerByID(provider)
+	if !ok {
 		return providers.ConnectionResult{}, http.StatusBadRequest,
 			"Test connection not supported for " + provider
 	}
 
-	usageKey := providers.ResolveUsageHandlerKey(provider, planID)
-	if handler := providers.UsageHandlers(opts.providerHTTP())[usageKey]; handler != nil {
-		result, err := handler.TestConnection(ctx, credentials)
+	resolver := providers.NewAdapterResolver(opts.providerHTTP())
+	if resolved, ok := resolver.Resolve(providerRecord, planID, providers.CapabilityUsage); ok && resolved.Usage != nil {
+		result, err := resolved.Usage.TestConnection(ctx, credentials)
 		if err != nil {
 			return providers.ConnectionResult{}, http.StatusInternalServerError, "Failed to test connection"
 		}
 		return result, 0, ""
 	}
 
-	if handler := providers.BalanceHandlers(opts.providerHTTP())[provider]; handler != nil {
-		result, err := handler.TestConnection(ctx, credentials)
+	if resolved, ok := resolver.Resolve(providerRecord, planID, providers.CapabilityBalance); ok && resolved.Balance != nil {
+		result, err := resolved.Balance.TestConnection(ctx, credentials)
 		if err != nil {
 			return providers.ConnectionResult{}, http.StatusInternalServerError, "Failed to test connection"
 		}

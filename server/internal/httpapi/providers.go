@@ -53,6 +53,13 @@ func (opts Options) providerRefs() (subscriptions, tools []providers.ProviderRef
 	return opts.ProviderRefs.SubscriptionRefs(), opts.ProviderRefs.ToolRefs()
 }
 
+// enrichedProvider wraps a single provider in the /api/providers wire shape
+// (derived capability flags + reference counts) for mutation responses.
+func (opts Options) enrichedProvider(provider providers.Provider) providers.EnrichedProvider {
+	subscriptions, tools := opts.providerRefs()
+	return providers.EnrichProviders([]providers.Provider{provider}, subscriptions, tools)[0]
+}
+
 // handleProviders serves GET /api/providers: the database-backed provider
 // catalogue enriched with capability flags and reference counts (ADR-0020).
 // ?includeDeleted=1 is the management listing: tombstoned built-ins are
@@ -97,17 +104,22 @@ func handleCreateProvider(opts Options) http.HandlerFunc {
 		name, _ := body["name"].(string)
 		description, _ := body["description"].(string)
 		website, _ := body["website"].(string)
-		provider, err := opts.ProviderAdmin.CreateProvider(store.ProviderInput{
+		input := store.ProviderInput{
 			ID:          id,
 			Name:        name,
 			Description: description,
 			Website:     website,
-		})
+		}
+		if status, message := decodeProviderDeclarations(body, &input.SubscriptionTypes, &input.CredentialFields, &input.Capabilities, &input.ModelsAPIURL); status != 0 {
+			writeError(w, status, message)
+			return
+		}
+		provider, err := opts.ProviderAdmin.CreateProvider(input)
 		if err != nil {
 			writeProviderError(w, err, "Failed to create provider")
 			return
 		}
-		writeJSONAligned(w, http.StatusCreated, provider)
+		writeJSONAligned(w, http.StatusCreated, opts.enrichedProvider(provider))
 	}
 }
 
@@ -161,12 +173,16 @@ func handleUpdateProvider(opts Options) http.HandlerFunc {
 			}
 			updates.Enabled = &enabled
 		}
+		if status, message := decodeProviderUpdateDeclarations(body, &updates); status != 0 {
+			writeError(w, status, message)
+			return
+		}
 		provider, err := opts.ProviderAdmin.UpdateProvider(pathID, updates)
 		if err != nil {
 			writeProviderError(w, err, "Failed to update provider")
 			return
 		}
-		writeJSONAligned(w, http.StatusOK, provider)
+		writeJSONAligned(w, http.StatusOK, opts.enrichedProvider(provider))
 	}
 }
 
@@ -192,19 +208,101 @@ func handleRestoreProvider(opts Options) http.HandlerFunc {
 			writeProviderError(w, err, "Failed to restore provider")
 			return
 		}
-		writeJSONAligned(w, http.StatusOK, provider)
+		writeJSONAligned(w, http.StatusOK, opts.enrichedProvider(provider))
 	}
+}
+
+// decodeProviderDeclarations decodes the #53 declaration fields shared by the
+// create body: subscriptionTypes, credentialFields, capabilities and the
+// custom OpenAI-compatible modelsApiUrl.
+func decodeProviderDeclarations(
+	body map[string]any,
+	subscriptionTypes *[]string,
+	credentialFields *[]providers.CredentialField,
+	capabilities **providers.Capabilities,
+	modelsAPIURL *string,
+) (int, string) {
+	if raw, present := body["subscriptionTypes"]; present {
+		var types []string
+		if err := remarshal(raw, &types); err != nil {
+			return http.StatusBadRequest, "Provider subscriptionTypes must be an array of strings"
+		}
+		*subscriptionTypes = types
+	}
+	if raw, present := body["credentialFields"]; present {
+		var fields []providers.CredentialField
+		if err := remarshal(raw, &fields); err != nil {
+			return http.StatusBadRequest, "Invalid provider credentialFields"
+		}
+		*credentialFields = fields
+	}
+	if raw, present := body["capabilities"]; present {
+		var caps providers.Capabilities
+		if err := remarshal(raw, &caps); err != nil {
+			return http.StatusBadRequest, "Invalid provider capabilities"
+		}
+		*capabilities = &caps
+	}
+	if raw, present := body["modelsApiUrl"]; present {
+		value, ok := raw.(string)
+		if !ok {
+			return http.StatusBadRequest, "Provider modelsApiUrl must be a string"
+		}
+		*modelsAPIURL = value
+	}
+	return 0, ""
+}
+
+func decodeProviderUpdateDeclarations(body map[string]any, updates *store.ProviderUpdates) (int, string) {
+	if raw, present := body["subscriptionTypes"]; present {
+		var types []string
+		if err := remarshal(raw, &types); err != nil {
+			return http.StatusBadRequest, "Provider subscriptionTypes must be an array of strings"
+		}
+		updates.SubscriptionTypes = &types
+	}
+	if raw, present := body["credentialFields"]; present {
+		var fields []providers.CredentialField
+		if err := remarshal(raw, &fields); err != nil {
+			return http.StatusBadRequest, "Invalid provider credentialFields"
+		}
+		updates.CredentialFields = &fields
+	}
+	if raw, present := body["capabilities"]; present {
+		var caps providers.Capabilities
+		if err := remarshal(raw, &caps); err != nil {
+			return http.StatusBadRequest, "Invalid provider capabilities"
+		}
+		updates.Capabilities = &caps
+	}
+	if raw, present := body["modelsApiUrl"]; present {
+		value, ok := raw.(string)
+		if !ok {
+			return http.StatusBadRequest, "Provider modelsApiUrl must be a string"
+		}
+		updates.ModelsAPIURL = &value
+	}
+	return 0, ""
 }
 
 // writeProviderError maps store provider errors to the HTTP contract shared by
 // the provider management routes.
 func writeProviderError(w http.ResponseWriter, err error, fallback string) {
 	var inUse *store.ProviderInUseError
+	var typeConflict *store.ProviderSubscriptionConflictError
 	switch {
 	case errors.Is(err, store.ErrProviderNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, store.ErrProviderExists):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.As(err, &typeConflict):
+		writeJSONAligned(w, http.StatusConflict, struct {
+			Error         string                    `json:"error"`
+			Subscriptions []store.ProviderReference `json:"subscriptions"`
+		}{
+			Error:         err.Error(),
+			Subscriptions: nonNilProviderRefs(typeConflict.Subscriptions),
+		})
 	case errors.As(err, &inUse):
 		writeJSONAligned(w, http.StatusConflict, struct {
 			Error         string                    `json:"error"`
@@ -219,7 +317,18 @@ func writeProviderError(w http.ResponseWriter, err error, fallback string) {
 		errors.Is(err, store.ErrProviderIDInvalid),
 		errors.Is(err, store.ErrProviderNameRequired),
 		errors.Is(err, store.ErrProviderWebsiteInvalid),
-		errors.Is(err, store.ErrProviderNotBuiltin):
+		errors.Is(err, store.ErrProviderModelsURLInvalid),
+		errors.Is(err, store.ErrProviderNotBuiltin),
+		errors.Is(err, store.ErrProviderDeclarationsReadOnly),
+		errors.Is(err, store.ErrSubscriptionTypesRequired),
+		errors.Is(err, store.ErrSubscriptionTypeInvalid),
+		errors.Is(err, store.ErrSubscriptionTypeDuplicate),
+		errors.Is(err, store.ErrCredentialFieldKeyInvalid),
+		errors.Is(err, store.ErrCredentialFieldKeyDuplicate),
+		errors.Is(err, store.ErrCredentialFieldLabelRequired),
+		errors.Is(err, store.ErrCredentialFieldTypeInvalid),
+		errors.Is(err, store.ErrCapabilityAdapterInvalid),
+		errors.Is(err, store.ErrModelsCapabilityWithoutURL):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, fallback)

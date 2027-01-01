@@ -264,6 +264,14 @@ describe("ProvidersPage", () => {
       name: "我的中转",
       description: "自建 API",
       website: "https://relay.example.com",
+      subscriptionTypes: ["recurring", "one-time"],
+      credentialFields: [],
+      capabilities: {
+        usage: { supported: false, adapter: "" },
+        balance: { supported: false, adapter: "" },
+        models: { supported: false },
+      },
+      modelsApiUrl: "",
     });
     const createdCard = cardFor("我的中转");
     expect(within(createdCard).getByText("自定义提供商")).toBeTruthy();
@@ -344,6 +352,7 @@ describe("ProvidersPage", () => {
       name: "Anthropic 自建",
       description: "改过的描述",
       website: "https://anthropic.com",
+      subscriptionTypes: ["recurring", "one-time"],
     });
     expect(
       fetchMock.mock.calls.some(
@@ -519,6 +528,204 @@ describe("ProvidersPage", () => {
       name: "某中转站",
       description: "",
       website: "",
+      subscriptionTypes: ["recurring", "one-time"],
+      credentialFields: [],
+      capabilities: {
+        usage: { supported: false, adapter: "" },
+        balance: { supported: false, adapter: "" },
+        models: { supported: false },
+      },
+      modelsApiUrl: "",
     });
+  });
+
+  it("shows subscription types and required credential markers on the card", async () => {
+    stubFetch(
+      routes([
+        makeProvider({
+          id: "relay",
+          name: "我的中转",
+          isBuiltin: false,
+          subscriptionTypes: ["recurring"],
+          credentialFields: [
+            {
+              key: "apiKey",
+              label: "API Key",
+              type: "password",
+              required: true,
+            },
+          ],
+        }),
+      ])
+    );
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    const card = cardFor("我的中转");
+    expect(within(card).getByText(/订阅类型：周期性/)).toBeTruthy();
+    expect(within(card).queryByText(/一次性/)).toBeNull();
+    expect(within(card).getByText(/必填/)).toBeTruthy();
+  });
+
+  it("edits custom provider declarations and models URL", async () => {
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      subscriptionTypes: ["recurring", "one-time"],
+      credentialFields: [
+        { key: "apiKey", label: "API Key", type: "password", required: true },
+      ],
+      capabilities: {
+        usage: { supported: false },
+        balance: { supported: false },
+        models: { supported: false },
+      },
+      supportsUsageQuery: false,
+      supportsBalanceQuery: false,
+      supportsModelsQuery: false,
+    });
+    let putBody: Record<string, unknown> | null = null;
+    stubFetch({
+      ...routes([relay]),
+      "PUT /api/providers/relay": (init) => {
+        putBody = JSON.parse(String(init?.body));
+        return {
+          body: {
+            ...relay,
+            subscriptionTypes: ["recurring"],
+            credentialFields: [
+              {
+                key: "apiKey",
+                label: "API Key",
+                type: "password",
+                required: true,
+              },
+              { key: "region", label: "Region", type: "text", required: false },
+            ],
+            capabilities: {
+              usage: { supported: true, adapter: "script" },
+              balance: { supported: false },
+              models: { supported: true, adapter: "openai-compatible" },
+            },
+            modelsApiUrl: "https://relay.example.com/v1/models",
+            supportsUsageQuery: true,
+            supportsModelsQuery: true,
+          },
+        };
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.click(within(dialog).getByLabelText("一次性"));
+    fireEvent.click(within(dialog).getByLabelText("支持用量查询"));
+    fireEvent.input(
+      within(dialog).getByLabelText("模型查询 API（OpenAI 兼容）"),
+      {
+        target: { value: "https://relay.example.com/v1/models" },
+      }
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "添加凭据字段" })
+    );
+    fireEvent.input(within(dialog).getAllByLabelText("字段键")[1], {
+      target: { value: "region" },
+    });
+    fireEvent.input(within(dialog).getAllByLabelText("字段标签")[1], {
+      target: { value: "Region" },
+    });
+    fireEvent.change(within(dialog).getAllByLabelText("字段类型")[1], {
+      target: { value: "text" },
+    });
+    fireEvent.submit(dialogForm());
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(putBody).toEqual({
+      name: "我的中转",
+      description: "Claude 系列",
+      website: "https://anthropic.com",
+      subscriptionTypes: ["recurring"],
+      credentialFields: [
+        { key: "apiKey", label: "API Key", type: "password", required: true },
+        { key: "region", label: "Region", type: "text", required: false },
+      ],
+      capabilities: {
+        usage: { supported: true, adapter: "script" },
+        balance: { supported: false, adapter: "" },
+        models: { supported: false },
+      },
+      modelsApiUrl: "https://relay.example.com/v1/models",
+    });
+    const card = cardFor("我的中转");
+    expect(within(card).getByText(/订阅类型：周期性/)).toBeTruthy();
+    expect(within(card).getByText(/Region/)).toBeTruthy();
+  });
+
+  it("lists conflicting subscriptions when narrowing subscription types is rejected", async () => {
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      subscriptionTypes: ["recurring", "one-time"],
+    });
+    stubFetch({
+      ...routes([relay]),
+      "PUT /api/providers/relay": {
+        status: 409,
+        body: {
+          error:
+            "Provider subscription types do not cover existing subscriptions",
+          subscriptions: [
+            { id: "sub-1", name: "按次订阅" },
+            { id: "sub-2", name: "另一个按次订阅" },
+          ],
+        },
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.click(within(dialog).getByLabelText("一次性"));
+    fireEvent.submit(dialogForm());
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert").textContent).toContain(
+        "按次订阅"
+      )
+    );
+    expect(within(dialog).getByRole("alert").textContent).toContain(
+      "另一个按次订阅"
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("keeps built-in provider declarations read-only inside the edit dialog", async () => {
+    stubFetch(routes([makeProvider()]));
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("Anthropic")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    expect(within(dialog).getByText(/由内置实现定义/)).toBeTruthy();
+    expect(within(dialog).queryByLabelText("支持用量查询")).toBeNull();
+    expect(
+      within(dialog).queryByLabelText("模型查询 API（OpenAI 兼容）")
+    ).toBeNull();
+    expect(
+      within(dialog).queryByRole("button", { name: "添加凭据字段" })
+    ).toBeNull();
+    // Subscription types stay editable on built-ins.
+    expect(within(dialog).getByLabelText("周期性")).toBeTruthy();
+    expect(within(dialog).getByLabelText("一次性")).toBeTruthy();
   });
 });

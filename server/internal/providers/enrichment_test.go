@@ -2,115 +2,147 @@ package providers
 
 import "testing"
 
-// Port of __tests__/enrichment.test.ts (23 cases). Subtest names mirror the
-// old describes/its so the parity matrix can map case by case.
+// Capability flags are derived from provider declarations and the registered
+// adapters (#53, ADR-0020). Subtest names keep the old parity case names where
+// the behaviour still maps onto them.
 
 func TestSupportsUsageQuery(t *testing.T) {
-	t.Run("deepseek: no usage handler → false", func(t *testing.T) {
-		if SupportsUsageQuery("deepseek") {
+	t.Run("deepseek: no usage capability → false", func(t *testing.T) {
+		if SupportsUsageQuery(findProvider(t, "deepseek")) {
 			t.Error("SupportsUsageQuery(deepseek) = true, want false")
 		}
 	})
-	t.Run("moonshot: plan-level handler (moonshot:kimi-code) → true", func(t *testing.T) {
-		if !SupportsUsageQuery("moonshot") {
+	t.Run("moonshot: declared usage adapter → true", func(t *testing.T) {
+		if !SupportsUsageQuery(findProvider(t, "moonshot")) {
 			t.Error("SupportsUsageQuery(moonshot) = false, want true")
 		}
 	})
-	t.Run("fangzhou: plan-level handlers (fangzhou:agentplan, fangzhou:codingplan) → true", func(t *testing.T) {
-		if !SupportsUsageQuery("fangzhou") {
+	t.Run("fangzhou: plan-level usage adapters → true", func(t *testing.T) {
+		if !SupportsUsageQuery(findProvider(t, "fangzhou")) {
 			t.Error("SupportsUsageQuery(fangzhou) = false, want true")
 		}
 	})
-	t.Run("openai: no handlers at all → false", func(t *testing.T) {
-		if SupportsUsageQuery("openai") {
+	t.Run("openai: no declarations → false", func(t *testing.T) {
+		if SupportsUsageQuery(findProvider(t, "openai")) {
 			t.Error("SupportsUsageQuery(openai) = true, want false")
 		}
 	})
 	t.Run("unknown provider → false", func(t *testing.T) {
-		if SupportsUsageQuery("nonexistent") {
+		if SupportsUsageQuery(Provider{ID: "nonexistent"}) {
 			t.Error("SupportsUsageQuery(nonexistent) = true, want false")
+		}
+	})
+	t.Run("declared adapter that is not registered → false", func(t *testing.T) {
+		provider := Provider{
+			ID: "synthetic",
+			Capabilities: Capabilities{
+				Usage: CapabilityDeclaration{Supported: true, Adapter: "missing-adapter"},
+			},
+		}
+		if SupportsUsageQuery(provider) {
+			t.Error("SupportsUsageQuery with unregistered adapter = true, want false")
+		}
+	})
+	t.Run("script declaration without a script runtime → false", func(t *testing.T) {
+		provider := Provider{
+			ID: "scripted",
+			Capabilities: Capabilities{
+				Usage: CapabilityDeclaration{Supported: true, Adapter: AdapterScript},
+			},
+		}
+		if SupportsUsageQuery(provider) {
+			t.Error("SupportsUsageQuery(script) = true, want false before #54 wires the runtime")
 		}
 	})
 }
 
 func TestSupportsBalanceQuery(t *testing.T) {
-	t.Run("deepseek: has balance handler → true", func(t *testing.T) {
-		if !SupportsBalanceQuery("deepseek") {
+	t.Run("deepseek: declared balance adapter → true", func(t *testing.T) {
+		if !SupportsBalanceQuery(findProvider(t, "deepseek")) {
 			t.Error("SupportsBalanceQuery(deepseek) = false, want true")
 		}
 	})
-	t.Run("moonshot: has balance handler → true", func(t *testing.T) {
-		if !SupportsBalanceQuery("moonshot") {
+	t.Run("moonshot: declared balance adapter → true", func(t *testing.T) {
+		if !SupportsBalanceQuery(findProvider(t, "moonshot")) {
 			t.Error("SupportsBalanceQuery(moonshot) = false, want true")
 		}
 	})
-	t.Run("fangzhou: no balance handler → false", func(t *testing.T) {
-		if SupportsBalanceQuery("fangzhou") {
+	t.Run("fangzhou: no balance capability → false", func(t *testing.T) {
+		if SupportsBalanceQuery(findProvider(t, "fangzhou")) {
 			t.Error("SupportsBalanceQuery(fangzhou) = true, want false")
 		}
 	})
-	t.Run("openai: no handlers → false", func(t *testing.T) {
-		if SupportsBalanceQuery("openai") {
+	t.Run("openai: no declarations → false", func(t *testing.T) {
+		if SupportsBalanceQuery(findProvider(t, "openai")) {
 			t.Error("SupportsBalanceQuery(openai) = true, want false")
 		}
 	})
 }
 
 func TestSupportsModelsQuery(t *testing.T) {
-	t.Run("deepseek: provider-level modelsApiUrl → true", func(t *testing.T) {
-		p := Provider{ID: "deepseek", Name: "DeepSeek", ModelsAPIURL: "https://api.deepseek.com/models"}
-		if !SupportsModelsQuery(p) {
+	t.Run("deepseek: declared openai-compatible models capability → true", func(t *testing.T) {
+		if !SupportsModelsQuery(findProvider(t, "deepseek")) {
 			t.Error("SupportsModelsQuery = false, want true")
 		}
 	})
-	t.Run("moonshot: provider-level + plan-level modelsApiUrl → true", func(t *testing.T) {
-		p := Provider{
-			ID:           "moonshot",
-			Name:         "Moonshot",
-			ModelsAPIURL: "https://api.moonshot.cn/v1/models",
-			Plans: []PlanDefinition{
-				{ID: "kimi-code", Name: "Kimi Code", ModelsAPIURL: "https://api.kimi.com/coding/v1/models"},
-			},
-		}
-		if !SupportsModelsQuery(p) {
+	t.Run("moonshot: provider-level + plan-level models URL → true", func(t *testing.T) {
+		if !SupportsModelsQuery(findProvider(t, "moonshot")) {
 			t.Error("SupportsModelsQuery = false, want true")
 		}
 	})
-	t.Run("zhipu: plan-level modelsApiUrl only (no provider-level) → true", func(t *testing.T) {
-		p := Provider{
-			ID:   "zhipu",
-			Name: "Zhipu",
-			Plans: []PlanDefinition{
-				{ID: "coding-plan", Name: "Coding Plan", ModelsAPIURL: "https://open.bigmodel.cn/api/coding/paas/v4/models"},
-			},
-		}
-		if !SupportsModelsQuery(p) {
+	t.Run("zhipu: plan-level models URL only → true", func(t *testing.T) {
+		if !SupportsModelsQuery(findProvider(t, "zhipu")) {
 			t.Error("SupportsModelsQuery = false, want true")
 		}
 	})
-	t.Run("openai: no modelsApiUrl anywhere → false", func(t *testing.T) {
-		p := Provider{ID: "openai", Name: "OpenAI"}
-		if SupportsModelsQuery(p) {
+	t.Run("alibaba: plan-level models URL only → true", func(t *testing.T) {
+		if !SupportsModelsQuery(findProvider(t, "alibaba")) {
+			t.Error("SupportsModelsQuery = false, want true")
+		}
+	})
+	t.Run("openai: no models declaration → false", func(t *testing.T) {
+		if SupportsModelsQuery(findProvider(t, "openai")) {
 			t.Error("SupportsModelsQuery = true, want false")
 		}
 	})
-	t.Run("provider with modelsApiUrl but NOT in handler registry → still true (key difference from usage/balance)", func(t *testing.T) {
-		p := Provider{ID: "siliconflow", Name: "SiliconFlow", ModelsAPIURL: "https://api.siliconflow.cn/v1/models"}
-		if !SupportsModelsQuery(p) {
+	t.Run("modelsApiUrl without a models declaration is NOT enough", func(t *testing.T) {
+		provider := Provider{ID: "url-only", ModelsAPIURL: "https://example.com/models"}
+		if SupportsModelsQuery(provider) {
+			t.Error("SupportsModelsQuery = true, want false without declaration")
+		}
+	})
+	t.Run("declared models capability with modelsApiUrl → true", func(t *testing.T) {
+		provider := Provider{
+			ID:           "custom",
+			ModelsAPIURL: "https://example.com/models",
+			Capabilities: Capabilities{
+				Models: CapabilityDeclaration{Supported: true, Adapter: AdapterOpenAICompatible},
+			},
+		}
+		if !SupportsModelsQuery(provider) {
 			t.Error("SupportsModelsQuery = false, want true")
 		}
 	})
-	t.Run("provider with plans but none have modelsApiUrl → false", func(t *testing.T) {
-		p := Provider{
-			ID:   "alibaba",
-			Name: "Alibaba",
-			Plans: []PlanDefinition{
-				{ID: "coding-plan", Name: "Coding Plan"},
-				{ID: "token-plan", Name: "Token Plan"},
+	t.Run("declared openai-compatible without any models URL → false", func(t *testing.T) {
+		provider := Provider{
+			ID: "custom",
+			Capabilities: Capabilities{
+				Models: CapabilityDeclaration{Supported: true, Adapter: AdapterOpenAICompatible},
 			},
 		}
-		if SupportsModelsQuery(p) {
-			t.Error("SupportsModelsQuery = true, want false")
+		if SupportsModelsQuery(provider) {
+			t.Error("SupportsModelsQuery = true, want false without URL")
+		}
+	})
+	t.Run("provider with plans but no models declaration → false", func(t *testing.T) {
+		provider := Provider{
+			ID: "alibaba",
+			Plans: []PlanDefinition{
+				{ID: "coding-plan", Name: "Coding Plan", ModelsAPIURL: "https://coding.example/models"},
+			},
+		}
+		if SupportsModelsQuery(provider) {
+			t.Error("SupportsModelsQuery = true, want false without declaration")
 		}
 	})
 }
@@ -122,32 +154,8 @@ func sub(provider, providerCustom string) ProviderRef {
 }
 
 func TestEnrichProviders(t *testing.T) {
-	t.Run("derives capability flags from handler registries and modelsApiUrl", func(t *testing.T) {
-		providers := []Provider{
-			{ID: "deepseek", Name: "DeepSeek", ModelsAPIURL: "https://api.deepseek.com/models"},
-			{
-				ID:           "moonshot",
-				Name:         "Moonshot",
-				ModelsAPIURL: "https://api.moonshot.cn/v1/models",
-				Plans: []PlanDefinition{
-					{ID: "kimi-code", Name: "Kimi Code", ModelsAPIURL: "https://api.kimi.com/coding/v1/models"},
-				},
-			},
-			{
-				ID:           "fangzhou",
-				Name:         "Fangzhou",
-				ModelsAPIURL: "https://ark.cn-beijing.volcengineapi.com/?Action=ListFoundationModels&Version=2024-01-01",
-				Plans: []PlanDefinition{
-					{ID: "codingplan", Name: "Coding Plan"},
-					{ID: "agentplan", Name: "Agent Plan"},
-				},
-			},
-			{ID: "openai", Name: "OpenAI"},
-		}
-
-		result := EnrichProviders(providers, nil, nil)
-
-		want := []struct {
+	t.Run("derives capability flags from declarations and registered adapters", func(t *testing.T) {
+		checks := []struct {
 			id                     string
 			balance, usage, models bool
 		}{
@@ -156,15 +164,20 @@ func TestEnrichProviders(t *testing.T) {
 			{"fangzhou", false, true, true},
 			{"openai", false, false, false},
 		}
-		for i, w := range want {
+		providers := make([]Provider, 0, len(checks))
+		for _, check := range checks {
+			providers = append(providers, findProvider(t, check.id))
+		}
+
+		result := EnrichProviders(providers, nil, nil)
+		for i, want := range checks {
 			got := result[i]
-			if got.ID != w.id ||
-				got.SupportsBalanceQuery != w.balance ||
-				got.SupportsUsageQuery != w.usage ||
-				got.SupportsModelsQuery != w.models {
-				t.Errorf("result[%d] = {id:%q balance:%v usage:%v models:%v}, want {id:%q balance:%v usage:%v models:%v}",
-					i, got.ID, got.SupportsBalanceQuery, got.SupportsUsageQuery, got.SupportsModelsQuery,
-					w.id, w.balance, w.usage, w.models)
+			if got.ID != want.id ||
+				got.SupportsBalanceQuery != want.balance ||
+				got.SupportsUsageQuery != want.usage ||
+				got.SupportsModelsQuery != want.models {
+				t.Errorf("result[%d] = {id:%q balance:%v usage:%v models:%v}, want %+v",
+					i, got.ID, got.SupportsBalanceQuery, got.SupportsUsageQuery, got.SupportsModelsQuery, want)
 			}
 		}
 	})

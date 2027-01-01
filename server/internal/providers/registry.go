@@ -11,9 +11,10 @@ package providers
 // CredentialField describes one credential input for a provider. Values live
 // on subscriptions; the provider record only declares the shape.
 type CredentialField struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	Type  string `json:"type"`
+	Key      string `json:"key"`
+	Label    string `json:"label"`
+	Type     string `json:"type"`
+	Required bool   `json:"required"`
 }
 
 // PlanDefinition subdivides a provider's recurring subscriptions (ADR-0005).
@@ -30,6 +31,10 @@ type PlanDefinition struct {
 	// provider flag (default true)", non-nil overrides it. Public endpoints
 	// (e.g. alibaba coding-plan) opt out with false.
 	ModelsRequireCredentials *bool `json:"modelsRequireCredentials,omitempty"`
+	// Capabilities overrides the provider-level capability declarations for
+	// this plan (ADR-0020). Only built-in providers seed plan overrides; a
+	// plan override wins over the provider declaration for that plan.
+	Capabilities *PlanCapabilities `json:"capabilities,omitempty"`
 }
 
 // Provider is one provider record (ADR-0020).
@@ -44,6 +49,12 @@ type Provider struct {
 	ModelsRequireCredentials *bool             `json:"modelsRequireCredentials,omitempty"`
 	CredentialFields         []CredentialField `json:"credentialFields,omitempty"`
 	Plans                    []PlanDefinition  `json:"plans,omitempty"`
+	// SubscriptionTypes declares the subscription types this provider supports
+	// ("recurring", "one-time"). Built-in providers default to both.
+	SubscriptionTypes []string `json:"subscriptionTypes"`
+	// Capabilities declares the usage/balance/models query capabilities and the
+	// adapter bound to each enabled capability.
+	Capabilities Capabilities `json:"capabilities"`
 	// Enabled is false for a disabled provider: it stays resolvable for
 	// existing subscriptions and tools but is hidden from new-record options.
 	// Pointer + omitempty keeps the built-in seed file definition-only while

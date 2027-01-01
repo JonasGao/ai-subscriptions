@@ -32,35 +32,64 @@ func WithProviderCatalog(catalog ProviderCatalog) Option {
 
 // Provider errors carry the messages the HTTP layer surfaces verbatim.
 var (
-	ErrProviderIDRequired     = errors.New("Provider id is required")
-	ErrProviderIDInvalid      = errors.New("Provider id must be 1-64 characters of letters, digits, '-' or '_'")
-	ErrProviderNameRequired   = errors.New("Provider name is required")
-	ErrProviderWebsiteInvalid = errors.New("Provider website must be a valid HTTP or HTTPS URL")
-	ErrProviderExists         = errors.New("Provider id already exists")
-	ErrProviderNotFound       = errors.New("Provider not found")
-	ErrProviderNotBuiltin     = errors.New("Only built-in providers can be restored")
+	ErrProviderIDRequired           = errors.New("Provider id is required")
+	ErrProviderIDInvalid            = errors.New("Provider id must be 1-64 characters of letters, digits, '-' or '_'")
+	ErrProviderNameRequired         = errors.New("Provider name is required")
+	ErrProviderWebsiteInvalid       = errors.New("Provider website must be a valid HTTP or HTTPS URL")
+	ErrProviderModelsURLInvalid     = errors.New("Provider modelsApiUrl must be a valid HTTP or HTTPS URL")
+	ErrProviderExists               = errors.New("Provider id already exists")
+	ErrProviderNotFound             = errors.New("Provider not found")
+	ErrProviderNotBuiltin           = errors.New("Only built-in providers can be restored")
+	ErrProviderDeclarationsReadOnly = errors.New("Built-in provider declarations are read-only")
+	ErrSubscriptionTypesRequired    = errors.New("Provider must support at least one subscription type")
+	ErrSubscriptionTypeInvalid      = errors.New("Invalid subscription type")
+	ErrSubscriptionTypeDuplicate    = errors.New("Duplicate subscription type")
+	ErrCredentialFieldKeyInvalid    = errors.New("Credential field key is invalid")
+	ErrCredentialFieldKeyDuplicate  = errors.New("Duplicate credential field key")
+	ErrCredentialFieldLabelRequired = errors.New("Credential field label is required")
+	ErrCredentialFieldTypeInvalid   = errors.New("Credential field type must be text or password")
+	ErrCapabilityAdapterInvalid     = errors.New("Unsupported capability adapter")
+	ErrModelsCapabilityWithoutURL   = errors.New("Models query requires modelsApiUrl")
+	ErrSubscriptionTypeNotSupported = errors.New("Subscription type is not supported by provider")
 )
 
 // providerIDPattern keeps ids safe as DATA_DIR/providers/<id>/ directory names
 // (#55) while allowing existing camelCase built-in ids such as byteDance.
 var providerIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// ProviderInput is the writable part of a provider on create. Only display
-// fields are accepted for custom providers in #52; declarations arrive later.
+// credentialFieldKeyPattern keeps credential keys valid JSON keys and
+// identifier-like for scripts (#54): letters, digits, '_' or '-', starting
+// with a letter or '_'.
+var credentialFieldKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
+
+// ProviderInput is the writable part of a provider on create.
 type ProviderInput struct {
-	ID          string
-	Name        string
-	Description string
-	Website     string
+	ID                string
+	Name              string
+	Description       string
+	Website           string
+	SubscriptionTypes []string
+	CredentialFields  []providers.CredentialField
+	// Capabilities is optional; nil means every capability is unsupported.
+	Capabilities *providers.Capabilities
+	// ModelsAPIURL is the OpenAI-compatible model list endpoint. A non-empty
+	// value enables the models capability with the OpenAI-compatible adapter.
+	ModelsAPIURL string
 }
 
 // ProviderUpdates is a partial update: nil fields are left unchanged. Enabled
-// toggles participation in new subscription/tool provider options.
+// toggles participation in new subscription/tool provider options. Built-in
+// providers reject declaration updates (credential fields, capabilities,
+// modelsApiUrl); subscription types stay editable.
 type ProviderUpdates struct {
-	Name        *string
-	Description *string
-	Website     *string
-	Enabled     *bool
+	Name              *string
+	Description       *string
+	Website           *string
+	Enabled           *bool
+	SubscriptionTypes *[]string
+	CredentialFields  *[]providers.CredentialField
+	Capabilities      *providers.Capabilities
+	ModelsAPIURL      *string
 }
 
 // ProviderReference names a subscription or tool that references a provider.
@@ -80,8 +109,20 @@ func (e *ProviderInUseError) Error() string {
 	return "Provider is referenced by subscriptions or tools"
 }
 
+// ProviderSubscriptionConflictError refuses narrowing a provider's
+// subscription type declaration when existing subscriptions fall outside the
+// new declaration, listing those subscriptions.
+type ProviderSubscriptionConflictError struct {
+	Subscriptions []ProviderReference
+}
+
+func (e *ProviderSubscriptionConflictError) Error() string {
+	return "Provider subscription types do not cover existing subscriptions"
+}
+
 const providerSelectColumns = `id, name, description, website, balance_api_url, usage_api_url,
-	models_api_url, models_require_credentials, enabled, is_builtin, deleted_at`
+	models_api_url, models_require_credentials, subscription_types, usage_adapter,
+	balance_adapter, models_adapter, enabled, is_builtin, deleted_at`
 
 // Providers returns the active (non-deleted) provider catalogue in seed/display
 // order, with plans and credential fields attached. Disabled providers stay in
@@ -102,6 +143,10 @@ func (s *Store) ProvidersIncludingDeleted() ([]providers.Provider, error) {
 type providerQueryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
 }
 
 func (s *Store) listProviders(ctx context.Context, q providerQueryer, includeDeleted bool) ([]providers.Provider, error) {
@@ -139,7 +184,10 @@ func (s *Store) listProviders(ctx context.Context, q providerQueryer, includeDel
 
 	planRows, err := q.QueryContext(ctx, `
 		SELECT provider_id, id, name, usage_api_url, models_api_url,
-		       models_require_credentials
+		       models_require_credentials,
+		       usage_supported, usage_adapter,
+		       balance_supported, balance_adapter,
+		       models_supported, models_adapter
 		FROM provider_plans
 		ORDER BY provider_id, sort_order, rowid`)
 	if err != nil {
@@ -149,6 +197,8 @@ func (s *Store) listProviders(ctx context.Context, q providerQueryer, includeDel
 		var providerID string
 		var plan providers.PlanDefinition
 		var modelsRequireCredentials sql.NullInt64
+		var usageSupported, balanceSupported, modelsSupported sql.NullInt64
+		var usageAdapter, balanceAdapter, planModelsAdapter string
 		if err := planRows.Scan(
 			&providerID,
 			&plan.ID,
@@ -156,11 +206,19 @@ func (s *Store) listProviders(ctx context.Context, q providerQueryer, includeDel
 			&plan.UsageAPIURL,
 			&plan.ModelsAPIURL,
 			&modelsRequireCredentials,
+			&usageSupported, &usageAdapter,
+			&balanceSupported, &balanceAdapter,
+			&modelsSupported, &planModelsAdapter,
 		); err != nil {
 			planRows.Close()
 			return nil, fmt.Errorf("scan provider plan: %w", err)
 		}
 		plan.ModelsRequireCredentials = nullBoolPtr(modelsRequireCredentials)
+		plan.Capabilities = planCapabilitiesFromColumns(
+			usageSupported, usageAdapter,
+			balanceSupported, balanceAdapter,
+			modelsSupported, planModelsAdapter,
+		)
 		if position, ok := index[providerID]; ok {
 			list[position].Plans = append(list[position].Plans, plan)
 		}
@@ -174,7 +232,7 @@ func (s *Store) listProviders(ctx context.Context, q providerQueryer, includeDel
 	}
 
 	fieldRows, err := q.QueryContext(ctx, `
-		SELECT provider_id, key, label, type
+		SELECT provider_id, key, label, type, required
 		FROM provider_credential_fields
 		ORDER BY provider_id, sort_order, rowid`)
 	if err != nil {
@@ -183,10 +241,12 @@ func (s *Store) listProviders(ctx context.Context, q providerQueryer, includeDel
 	for fieldRows.Next() {
 		var providerID string
 		var field providers.CredentialField
-		if err := fieldRows.Scan(&providerID, &field.Key, &field.Label, &field.Type); err != nil {
+		var required int
+		if err := fieldRows.Scan(&providerID, &field.Key, &field.Label, &field.Type, &required); err != nil {
 			fieldRows.Close()
 			return nil, fmt.Errorf("scan provider credential field: %w", err)
 		}
+		field.Required = required != 0
 		if position, ok := index[providerID]; ok {
 			list[position].CredentialFields = append(list[position].CredentialFields, field)
 		}
@@ -201,12 +261,14 @@ func (s *Store) listProviders(ctx context.Context, q providerQueryer, includeDel
 	return list, nil
 }
 
-func scanProviderRow(rows *sql.Rows) (providers.Provider, error) {
+func scanProviderRow(scanner rowScanner) (providers.Provider, error) {
 	var provider providers.Provider
 	var modelsRequireCredentials sql.NullInt64
+	var subscriptionTypesJSON string
+	var usageAdapter, balanceAdapter, modelsAdapter string
 	var enabled, isBuiltin int
 	var deletedAt string
-	if err := rows.Scan(
+	if err := scanner.Scan(
 		&provider.ID,
 		&provider.Name,
 		&provider.Description,
@@ -215,17 +277,109 @@ func scanProviderRow(rows *sql.Rows) (providers.Provider, error) {
 		&provider.UsageAPIURL,
 		&provider.ModelsAPIURL,
 		&modelsRequireCredentials,
+		&subscriptionTypesJSON,
+		&usageAdapter,
+		&balanceAdapter,
+		&modelsAdapter,
 		&enabled,
 		&isBuiltin,
 		&deletedAt,
 	); err != nil {
 		return providers.Provider{}, err
 	}
+	subscriptionTypes, err := decodeSubscriptionTypes(subscriptionTypesJSON)
+	if err != nil {
+		return providers.Provider{}, err
+	}
+	provider.SubscriptionTypes = subscriptionTypes
+	provider.Capabilities = providers.Capabilities{
+		Usage:   capabilityFromAdapter(usageAdapter),
+		Balance: capabilityFromAdapter(balanceAdapter),
+		Models:  capabilityFromAdapter(modelsAdapter),
+	}
 	provider.ModelsRequireCredentials = nullBoolPtr(modelsRequireCredentials)
 	provider.Enabled = boolPointer(enabled != 0)
 	provider.IsBuiltin = boolPointer(isBuiltin != 0)
 	provider.Deleted = deletedAt != ""
 	return provider, nil
+}
+
+func capabilityFromAdapter(adapter string) providers.CapabilityDeclaration {
+	if adapter == "" {
+		return providers.CapabilityDeclaration{}
+	}
+	return providers.CapabilityDeclaration{Supported: true, Adapter: adapter}
+}
+
+func adapterFromCapability(declaration providers.CapabilityDeclaration) string {
+	if !declaration.Supported {
+		return ""
+	}
+	return declaration.Adapter
+}
+
+func planCapabilitiesFromColumns(
+	usageSupported sql.NullInt64, usageAdapter string,
+	balanceSupported sql.NullInt64, balanceAdapter string,
+	modelsSupported sql.NullInt64, modelsAdapter string,
+) *providers.PlanCapabilities {
+	var capabilities providers.PlanCapabilities
+	any := false
+	if usageSupported.Valid {
+		any = true
+		capabilities.Usage = overrideFromColumns(usageSupported, usageAdapter)
+	}
+	if balanceSupported.Valid {
+		any = true
+		capabilities.Balance = overrideFromColumns(balanceSupported, balanceAdapter)
+	}
+	if modelsSupported.Valid {
+		any = true
+		capabilities.Models = overrideFromColumns(modelsSupported, modelsAdapter)
+	}
+	if !any {
+		return nil
+	}
+	return &capabilities
+}
+
+func overrideFromColumns(supported sql.NullInt64, adapter string) *providers.CapabilityDeclaration {
+	if !supported.Valid || supported.Int64 == 0 {
+		return &providers.CapabilityDeclaration{}
+	}
+	return &providers.CapabilityDeclaration{Supported: true, Adapter: adapter}
+}
+
+func planCapabilityArgs(override *providers.CapabilityDeclaration) (any, string) {
+	if override == nil {
+		return nil, ""
+	}
+	if !override.Supported {
+		return 0, ""
+	}
+	return 1, override.Adapter
+}
+
+func decodeSubscriptionTypes(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return providers.DefaultSubscriptionTypes(), nil
+	}
+	var types []string
+	if err := json.Unmarshal([]byte(raw), &types); err != nil {
+		return nil, fmt.Errorf("decode provider subscription types: %w", err)
+	}
+	if len(types) == 0 {
+		return providers.DefaultSubscriptionTypes(), nil
+	}
+	return types, nil
+}
+
+func encodeSubscriptionTypes(types []string) string {
+	encoded, err := json.Marshal(types)
+	if err != nil {
+		return `["recurring","one-time"]`
+	}
+	return string(encoded)
 }
 
 func boolPointer(value bool) *bool { return &value }
@@ -261,7 +415,10 @@ func (s *Store) ProviderByID(id string) (providers.Provider, bool) {
 	}
 
 	planRows, err := s.db.QueryContext(ctx, `
-		SELECT id, name, usage_api_url, models_api_url, models_require_credentials
+		SELECT id, name, usage_api_url, models_api_url, models_require_credentials,
+		       usage_supported, usage_adapter,
+		       balance_supported, balance_adapter,
+		       models_supported, models_adapter
 		FROM provider_plans
 		WHERE provider_id = ?
 		ORDER BY sort_order, rowid`, id)
@@ -271,17 +428,27 @@ func (s *Store) ProviderByID(id string) (providers.Provider, bool) {
 	for planRows.Next() {
 		var plan providers.PlanDefinition
 		var planModelsRequireCredentials sql.NullInt64
+		var usageSupported, balanceSupported, modelsSupported sql.NullInt64
+		var usageAdapter, balanceAdapter, planModelsAdapter string
 		if err := planRows.Scan(
 			&plan.ID,
 			&plan.Name,
 			&plan.UsageAPIURL,
 			&plan.ModelsAPIURL,
 			&planModelsRequireCredentials,
+			&usageSupported, &usageAdapter,
+			&balanceSupported, &balanceAdapter,
+			&modelsSupported, &planModelsAdapter,
 		); err != nil {
 			planRows.Close()
 			return providers.Provider{}, false
 		}
 		plan.ModelsRequireCredentials = nullBoolPtr(planModelsRequireCredentials)
+		plan.Capabilities = planCapabilitiesFromColumns(
+			usageSupported, usageAdapter,
+			balanceSupported, balanceAdapter,
+			modelsSupported, planModelsAdapter,
+		)
 		provider.Plans = append(provider.Plans, plan)
 	}
 	if err := planRows.Err(); err != nil {
@@ -294,7 +461,7 @@ func (s *Store) ProviderByID(id string) (providers.Provider, bool) {
 	}
 
 	fieldRows, err := s.db.QueryContext(ctx, `
-		SELECT key, label, type
+		SELECT key, label, type, required
 		FROM provider_credential_fields
 		WHERE provider_id = ?
 		ORDER BY sort_order, rowid`, id)
@@ -303,10 +470,12 @@ func (s *Store) ProviderByID(id string) (providers.Provider, bool) {
 	}
 	for fieldRows.Next() {
 		var field providers.CredentialField
-		if err := fieldRows.Scan(&field.Key, &field.Label, &field.Type); err != nil {
+		var required int
+		if err := fieldRows.Scan(&field.Key, &field.Label, &field.Type, &required); err != nil {
 			fieldRows.Close()
 			return providers.Provider{}, false
 		}
+		field.Required = required != 0
 		provider.CredentialFields = append(provider.CredentialFields, field)
 	}
 	if err := fieldRows.Err(); err != nil {
@@ -317,6 +486,148 @@ func (s *Store) ProviderByID(id string) (providers.Provider, bool) {
 		return providers.Provider{}, false
 	}
 	return provider, true
+}
+
+// validateSubscriptionType rejects creating or updating a subscription whose
+// type falls outside the provider's declared subscription types. Unknown
+// providers (no catalogue record) are left to the existing plan rules.
+func (s *Store) validateSubscriptionType(providerID, subscriptionType string) error {
+	if s.catalog == nil {
+		return nil
+	}
+	provider, ok := s.catalog.ProviderByID(providerID)
+	if !ok {
+		return nil
+	}
+	if !providers.ProviderSupportsSubscriptionType(provider, subscriptionType) {
+		return fmt.Errorf("%w: %q (%s)", ErrSubscriptionTypeNotSupported, subscriptionType, providerID)
+	}
+	return nil
+}
+
+// loadProviderTx reads the full current provider row inside a transaction.
+func loadProviderTx(ctx context.Context, tx *sql.Tx, id string) (providers.Provider, error) {
+	row := tx.QueryRowContext(ctx, `SELECT `+providerSelectColumns+`
+		FROM providers WHERE id = ?`, id)
+	provider, err := scanProviderRow(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return providers.Provider{}, ErrProviderNotFound
+	}
+	if err != nil {
+		return providers.Provider{}, fmt.Errorf("load provider: %w", err)
+	}
+	if provider.Deleted {
+		return providers.Provider{}, ErrProviderNotFound
+	}
+	return provider, nil
+}
+
+func normalizeSubscriptionTypes(input []string) ([]string, error) {
+	if len(input) == 0 {
+		return nil, ErrSubscriptionTypesRequired
+	}
+	seen := make(map[string]bool, len(input))
+	normalized := make([]string, 0, len(input))
+	for _, raw := range input {
+		value := strings.TrimSpace(raw)
+		if value != "recurring" && value != "one-time" {
+			return nil, fmt.Errorf("%w: %s", ErrSubscriptionTypeInvalid, raw)
+		}
+		if seen[value] {
+			return nil, fmt.Errorf("%w: %s", ErrSubscriptionTypeDuplicate, value)
+		}
+		seen[value] = true
+		normalized = append(normalized, value)
+	}
+	return normalized, nil
+}
+
+func normalizeCredentialFields(input []providers.CredentialField) ([]providers.CredentialField, error) {
+	seen := make(map[string]bool, len(input))
+	normalized := make([]providers.CredentialField, 0, len(input))
+	for _, raw := range input {
+		key := strings.TrimSpace(raw.Key)
+		label := strings.TrimSpace(raw.Label)
+		fieldType := strings.TrimSpace(raw.Type)
+		if key == "" || !credentialFieldKeyPattern.MatchString(key) {
+			return nil, fmt.Errorf("%w: %s", ErrCredentialFieldKeyInvalid, raw.Key)
+		}
+		if seen[key] {
+			return nil, fmt.Errorf("%w: %s", ErrCredentialFieldKeyDuplicate, key)
+		}
+		if label == "" {
+			return nil, fmt.Errorf("%w: %s", ErrCredentialFieldLabelRequired, key)
+		}
+		if fieldType != "text" && fieldType != "password" {
+			return nil, fmt.Errorf("%w: %s", ErrCredentialFieldTypeInvalid, fieldType)
+		}
+		seen[key] = true
+		normalized = append(normalized, providers.CredentialField{
+			Key: key, Label: label, Type: fieldType, Required: raw.Required,
+		})
+	}
+	return normalized, nil
+}
+
+// normalizeCapabilities validates adapter names and derives the models
+// capability from the OpenAI-compatible models endpoint: a non-empty URL
+// enables models with the OpenAI-compatible adapter, clearing it disables the
+// capability. Unsupported capabilities carry no adapter.
+func normalizeCapabilities(caps providers.Capabilities, modelsAPIURL string) (providers.Capabilities, error) {
+	for _, kind := range []providers.CapabilityKind{providers.CapabilityUsage, providers.CapabilityBalance} {
+		declaration := capabilityPtr(&caps, kind)
+		if !declaration.Supported {
+			declaration.Adapter = ""
+			continue
+		}
+		adapter := strings.TrimSpace(declaration.Adapter)
+		if adapter == "" {
+			return providers.Capabilities{}, ErrCapabilityAdapterInvalid
+		}
+		if adapter != providers.AdapterScript && !providers.HasBuiltinAdapter(kind, adapter) {
+			return providers.Capabilities{}, fmt.Errorf("%w: %s", ErrCapabilityAdapterInvalid, adapter)
+		}
+		declaration.Adapter = adapter
+	}
+	if modelsAPIURL == "" {
+		if caps.Models.Supported {
+			return providers.Capabilities{}, ErrModelsCapabilityWithoutURL
+		}
+		caps.Models = providers.CapabilityDeclaration{}
+		return caps, nil
+	}
+	if caps.Models.Supported && caps.Models.Adapter != "" &&
+		caps.Models.Adapter != providers.AdapterOpenAICompatible {
+		return providers.Capabilities{}, fmt.Errorf("%w: %s", ErrCapabilityAdapterInvalid, caps.Models.Adapter)
+	}
+	caps.Models = providers.CapabilityDeclaration{
+		Supported: true,
+		Adapter:   providers.AdapterOpenAICompatible,
+	}
+	return caps, nil
+}
+
+func capabilityPtr(caps *providers.Capabilities, kind providers.CapabilityKind) *providers.CapabilityDeclaration {
+	switch kind {
+	case providers.CapabilityUsage:
+		return &caps.Usage
+	case providers.CapabilityBalance:
+		return &caps.Balance
+	case providers.CapabilityModels:
+		return &caps.Models
+	}
+	return nil
+}
+
+func validateModelsAPIURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return ErrProviderModelsURLInvalid
+	}
+	return nil
 }
 
 // CreateProvider adds a custom (non-built-in) provider. The id is immutable
@@ -338,10 +649,34 @@ func (s *Store) CreateProvider(input ProviderInput) (providers.Provider, error) 
 	if err := validateProviderWebsite(website); err != nil {
 		return providers.Provider{}, err
 	}
+	modelsAPIURL := strings.TrimSpace(input.ModelsAPIURL)
+	if err := validateModelsAPIURL(modelsAPIURL); err != nil {
+		return providers.Provider{}, err
+	}
+	subscriptionTypes := input.SubscriptionTypes
+	if subscriptionTypes == nil {
+		subscriptionTypes = providers.DefaultSubscriptionTypes()
+	}
+	subscriptionTypes, err := normalizeSubscriptionTypes(subscriptionTypes)
+	if err != nil {
+		return providers.Provider{}, err
+	}
+	fields, err := normalizeCredentialFields(input.CredentialFields)
+	if err != nil {
+		return providers.Provider{}, err
+	}
+	caps := providers.Capabilities{}
+	if input.Capabilities != nil {
+		caps = *input.Capabilities
+	}
+	caps, err = normalizeCapabilities(caps, modelsAPIURL)
+	if err != nil {
+		return providers.Provider{}, err
+	}
 
 	now := s.nowISO()
 	ctx := context.Background()
-	err := s.withTx(ctx, func(tx *sql.Tx) error {
+	err = s.withTx(ctx, func(tx *sql.Tx) error {
 		var existing int
 		if err := tx.QueryRowContext(ctx,
 			"SELECT COUNT(*) FROM providers WHERE id = ?", input.ID).Scan(&existing); err != nil {
@@ -358,49 +693,50 @@ func (s *Store) CreateProvider(input ProviderInput) (providers.Provider, error) 
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO providers(
 				id, name, description, website, balance_api_url, usage_api_url,
-				models_api_url, models_require_credentials, enabled, is_builtin,
-				sort_order, deleted_at, created_at, updated_at
-			) VALUES(?, ?, ?, ?, '', '', '', NULL, 1, 0, ?, '', ?, ?)`,
-			input.ID, name, description, website, sortOrder, now, now,
+				models_api_url, models_require_credentials, subscription_types,
+				usage_adapter, balance_adapter, models_adapter,
+				enabled, is_builtin, sort_order, deleted_at, created_at, updated_at
+			) VALUES(?, ?, ?, ?, '', '', ?, NULL, ?, ?, ?, ?, 1, 0, ?, '', ?, ?)`,
+			input.ID, name, description, website, modelsAPIURL,
+			encodeSubscriptionTypes(subscriptionTypes),
+			adapterFromCapability(caps.Usage), adapterFromCapability(caps.Balance), adapterFromCapability(caps.Models),
+			sortOrder, now, now,
 		); err != nil {
 			return fmt.Errorf("insert provider: %w", err)
+		}
+		for position, field := range fields {
+			if err := insertCredentialField(ctx, tx, input.ID, field, position); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		return providers.Provider{}, err
 	}
-	return providers.Provider{
-		ID:          input.ID,
-		Name:        name,
-		Description: description,
-		Website:     website,
-		Enabled:     boolPointer(true),
-		IsBuiltin:   boolPointer(false),
-	}, nil
+	provider, ok := s.ProviderByID(input.ID)
+	if !ok {
+		return providers.Provider{}, ErrProviderNotFound
+	}
+	return provider, nil
 }
 
-// UpdateProvider edits a provider's display fields and enabled flag. The id is
-// part of the path, never a mutable field.
+// UpdateProvider edits display fields, enabled, subscription types and (for
+// custom providers only) credential fields, capabilities and modelsApiUrl.
+// The id is part of the path, never a mutable field.
 func (s *Store) UpdateProvider(id string, updates ProviderUpdates) (providers.Provider, error) {
 	ctx := context.Background()
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
-		var name, description, website, deletedAt string
-		var enabled int
-		err := tx.QueryRowContext(ctx, `
-			SELECT name, description, website, enabled, deleted_at
-			FROM providers WHERE id = ?`, id).Scan(
-			&name, &description, &website, &enabled, &deletedAt,
-		)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrProviderNotFound
-		}
+		current, err := loadProviderTx(ctx, tx, id)
 		if err != nil {
-			return fmt.Errorf("load provider: %w", err)
+			return err
 		}
-		if deletedAt != "" {
-			return ErrProviderNotFound
+		isBuiltin := current.IsBuiltin != nil && *current.IsBuiltin
+		if isBuiltin && (updates.CredentialFields != nil || updates.Capabilities != nil || updates.ModelsAPIURL != nil) {
+			return ErrProviderDeclarationsReadOnly
 		}
+
+		name := current.Name
 		if updates.Name != nil {
 			trimmed := strings.TrimSpace(*updates.Name)
 			if trimmed == "" {
@@ -408,9 +744,11 @@ func (s *Store) UpdateProvider(id string, updates ProviderUpdates) (providers.Pr
 			}
 			name = trimmed
 		}
+		description := current.Description
 		if updates.Description != nil {
 			description = strings.TrimSpace(*updates.Description)
 		}
+		website := current.Website
 		if updates.Website != nil {
 			trimmed := strings.TrimSpace(*updates.Website)
 			if err := validateProviderWebsite(trimmed); err != nil {
@@ -418,19 +756,86 @@ func (s *Store) UpdateProvider(id string, updates ProviderUpdates) (providers.Pr
 			}
 			website = trimmed
 		}
+		enabled := current.Enabled == nil || *current.Enabled
 		if updates.Enabled != nil {
-			if *updates.Enabled {
-				enabled = 1
-			} else {
-				enabled = 0
+			enabled = *updates.Enabled
+		}
+		subscriptionTypes := current.SubscriptionTypes
+		if updates.SubscriptionTypes != nil {
+			normalized, err := normalizeSubscriptionTypes(*updates.SubscriptionTypes)
+			if err != nil {
+				return err
+			}
+			conflicts, err := providerSubscriptionTypeConflicts(ctx, tx, id, normalized)
+			if err != nil {
+				return err
+			}
+			if len(conflicts) > 0 {
+				return &ProviderSubscriptionConflictError{Subscriptions: conflicts}
+			}
+			subscriptionTypes = normalized
+		}
+		modelsAPIURL := current.ModelsAPIURL
+		if updates.ModelsAPIURL != nil {
+			trimmed := strings.TrimSpace(*updates.ModelsAPIURL)
+			if err := validateModelsAPIURL(trimmed); err != nil {
+				return err
+			}
+			modelsAPIURL = trimmed
+		}
+		capabilities := current.Capabilities
+		if updates.Capabilities != nil {
+			capabilities = *updates.Capabilities
+		}
+		if updates.Capabilities == nil && updates.ModelsAPIURL != nil {
+			// Clearing the OpenAI-compatible URL disables the models capability;
+			// setting it enables the OpenAI-compatible adapter. Other
+			// capabilities stay untouched.
+			capabilities.Models = providers.CapabilityDeclaration{}
+			if modelsAPIURL != "" {
+				capabilities.Models = providers.CapabilityDeclaration{
+					Supported: true,
+					Adapter:   providers.AdapterOpenAICompatible,
+				}
+			}
+		} else if updates.Capabilities != nil || updates.ModelsAPIURL != nil {
+			capabilities, err = normalizeCapabilities(capabilities, modelsAPIURL)
+			if err != nil {
+				return err
 			}
 		}
+		var fields []providers.CredentialField
+		if updates.CredentialFields != nil {
+			fields, err = normalizeCredentialFields(*updates.CredentialFields)
+			if err != nil {
+				return err
+			}
+		}
+
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE providers
-			SET name = ?, description = ?, website = ?, enabled = ?, updated_at = ?
+			SET name = ?, description = ?, website = ?, models_api_url = ?,
+			    subscription_types = ?, usage_adapter = ?, balance_adapter = ?,
+			    models_adapter = ?, enabled = ?, updated_at = ?
 			WHERE id = ?`,
-			name, description, website, enabled, s.nowISO(), id); err != nil {
+			name, description, website, modelsAPIURL,
+			encodeSubscriptionTypes(subscriptionTypes),
+			adapterFromCapability(capabilities.Usage),
+			adapterFromCapability(capabilities.Balance),
+			adapterFromCapability(capabilities.Models),
+			boolInt(enabled), s.nowISO(), id); err != nil {
 			return fmt.Errorf("update provider: %w", err)
+		}
+		if updates.CredentialFields != nil {
+			if _, err := tx.ExecContext(ctx,
+				"DELETE FROM provider_credential_fields WHERE provider_id = ?", id); err != nil {
+				return fmt.Errorf("clear provider credential fields: %w", err)
+			}
+			for position, field := range fields {
+				if err := insertCredentialField(ctx, tx, id, field, position); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
@@ -442,6 +847,76 @@ func (s *Store) UpdateProvider(id string, updates ProviderUpdates) (providers.Pr
 		return providers.Provider{}, ErrProviderNotFound
 	}
 	return provider, nil
+}
+
+func providerSubscriptionTypeConflicts(ctx context.Context, tx *sql.Tx, providerID string, allowed []string) ([]ProviderReference, error) {
+	allowedSet := make(map[string]bool, len(allowed))
+	for _, subscriptionType := range allowed {
+		allowedSet[subscriptionType] = true
+	}
+	rows, err := tx.QueryContext(ctx,
+		"SELECT id, name, subscription_type FROM subscriptions WHERE provider = ? ORDER BY rowid",
+		providerID)
+	if err != nil {
+		return nil, fmt.Errorf("load provider subscriptions: %w", err)
+	}
+	defer rows.Close()
+	conflicts := make([]ProviderReference, 0)
+	for rows.Next() {
+		var ref ProviderReference
+		var subscriptionType string
+		if err := rows.Scan(&ref.ID, &ref.Name, &subscriptionType); err != nil {
+			return nil, fmt.Errorf("scan provider subscription: %w", err)
+		}
+		if !allowedSet[subscriptionType] {
+			conflicts = append(conflicts, ref)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate provider subscriptions: %w", err)
+	}
+	return conflicts, nil
+}
+
+func insertCredentialField(ctx context.Context, tx *sql.Tx, providerID string, field providers.CredentialField, position int) error {
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO provider_credential_fields(
+			provider_id, key, label, type, required, sort_order
+		) VALUES(?, ?, ?, ?, ?, ?)`,
+		providerID, field.Key, field.Label, field.Type, boolInt(field.Required), position,
+	); err != nil {
+		return fmt.Errorf("insert credential field %q/%q: %w", providerID, field.Key, err)
+	}
+	return nil
+}
+
+func insertProviderPlan(ctx context.Context, tx *sql.Tx, providerID string, plan providers.PlanDefinition, position int) error {
+	var usageSupported, balanceSupported, modelsSupported any
+	var usageAdapter, balanceAdapter, modelsAdapter string
+	if plan.Capabilities != nil {
+		usageSupported, usageAdapter = planCapabilityArgs(plan.Capabilities.Usage)
+		balanceSupported, balanceAdapter = planCapabilityArgs(plan.Capabilities.Balance)
+		modelsSupported, modelsAdapter = planCapabilityArgs(plan.Capabilities.Models)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO provider_plans(
+			provider_id, id, name, usage_api_url, models_api_url,
+			models_require_credentials,
+			usage_supported, usage_adapter,
+			balance_supported, balance_adapter,
+			models_supported, models_adapter,
+			sort_order
+		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		providerID, plan.ID, plan.Name, plan.UsageAPIURL, plan.ModelsAPIURL,
+		boolPtrValue(plan.ModelsRequireCredentials),
+		usageSupported, usageAdapter,
+		balanceSupported, balanceAdapter,
+		modelsSupported, modelsAdapter,
+		position,
+	); err != nil {
+		return fmt.Errorf("insert plan %q/%q: %w", providerID, plan.ID, err)
+	}
+	return nil
 }
 
 // DeleteProvider removes an unreferenced provider. Custom providers are hard
@@ -513,9 +988,10 @@ func loadProviderReferences(ctx context.Context, tx *sql.Tx, query, id string) (
 }
 
 // RestoreProvider resets a built-in provider (active, disabled or deleted) to
-// its initial seed definition: display fields, plans and credential fields,
-// cleared tombstone and enabled state. Custom providers have no initial data
-// and are refused.
+// its initial seed definition: display fields, subscription type declaration,
+// plans with their capability overrides and credential fields, cleared
+// tombstone and enabled state. Custom providers have no initial data and are
+// refused.
 func (s *Store) RestoreProvider(id string) (providers.Provider, error) {
 	ctx := context.Background()
 	var isBuiltin int
@@ -548,16 +1024,27 @@ func (s *Store) RestoreProvider(id string) (providers.Provider, error) {
 
 	now := s.nowISO()
 	err = s.withTx(ctx, func(tx *sql.Tx) error {
+		subscriptionTypes := seed.SubscriptionTypes
+		if len(subscriptionTypes) == 0 {
+			subscriptionTypes = providers.DefaultSubscriptionTypes()
+		}
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE providers SET
 				name = ?, description = ?, website = ?,
 				balance_api_url = ?, usage_api_url = ?, models_api_url = ?,
-				models_require_credentials = ?, enabled = 1, deleted_at = '',
+				models_require_credentials = ?,
+				subscription_types = ?, usage_adapter = ?, balance_adapter = ?,
+				models_adapter = ?, enabled = 1, deleted_at = '',
 				updated_at = ?
 			WHERE id = ?`,
 			seed.Name, seed.Description, seed.Website,
 			seed.BalanceAPIURL, seed.UsageAPIURL, seed.ModelsAPIURL,
-			boolPtrValue(seed.ModelsRequireCredentials), now, id,
+			boolPtrValue(seed.ModelsRequireCredentials),
+			encodeSubscriptionTypes(subscriptionTypes),
+			adapterFromCapability(seed.Capabilities.Usage),
+			adapterFromCapability(seed.Capabilities.Balance),
+			adapterFromCapability(seed.Capabilities.Models),
+			now, id,
 		); err != nil {
 			return fmt.Errorf("restore provider %q: %w", id, err)
 		}
@@ -566,15 +1053,8 @@ func (s *Store) RestoreProvider(id string) (providers.Provider, error) {
 			return fmt.Errorf("clear provider plans %q: %w", id, err)
 		}
 		for position, plan := range seed.Plans {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO provider_plans(
-					provider_id, id, name, usage_api_url, models_api_url,
-					models_require_credentials, sort_order
-				) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-				id, plan.ID, plan.Name, plan.UsageAPIURL, plan.ModelsAPIURL,
-				boolPtrValue(plan.ModelsRequireCredentials), position,
-			); err != nil {
-				return fmt.Errorf("restore plan %q/%q: %w", id, plan.ID, err)
+			if err := insertProviderPlan(ctx, tx, id, plan, position); err != nil {
+				return err
 			}
 		}
 		if _, err := tx.ExecContext(ctx,
@@ -582,13 +1062,8 @@ func (s *Store) RestoreProvider(id string) (providers.Provider, error) {
 			return fmt.Errorf("clear provider credential fields %q: %w", id, err)
 		}
 		for position, field := range seed.CredentialFields {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO provider_credential_fields(
-					provider_id, key, label, type, sort_order
-				) VALUES(?, ?, ?, ?, ?)`,
-				id, field.Key, field.Label, field.Type, position,
-			); err != nil {
-				return fmt.Errorf("restore credential field %q/%q: %w", id, field.Key, err)
+			if err := insertCredentialField(ctx, tx, id, field, position); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -619,8 +1094,10 @@ func validateProviderWebsite(raw string) error {
 
 // seedBuiltinProviders writes the built-in initialization definitions into a
 // fresh database and fills in ids that are missing from an upgraded database.
-// Existing rows (including user-edited and tombstoned built-ins) are never
-// touched.
+// Existing rows (including user-edited and tombstoned built-ins) keep their
+// display/enabled/subscription-type edits; built-in declaration columns
+// (adapters, plan capability overrides, credential required flags) are synced
+// from the built-in definitions because they are read-only.
 func (s *Store) seedBuiltinProviders(ctx context.Context) error {
 	definitions, err := builtinProviders()
 	if err != nil {
@@ -638,18 +1115,24 @@ func builtinProviders() ([]providers.Provider, error) {
 }
 
 // seedProviders inserts every definition whose id is not already present. A
-// provider's plans and credential fields are written only with its new row, so
-// re-seeding never overwrites or extends a provider the user may have changed.
+// provider's plans and credential fields are written only with its new row;
+// existing built-in rows receive only the read-only declaration columns added
+// in #53 so upgrades preserve query behaviour.
 func (s *Store) seedProviders(ctx context.Context, definitions []providers.Provider) error {
 	now := s.nowISO()
 	return s.withTx(ctx, func(tx *sql.Tx) error {
 		for position, provider := range definitions {
+			subscriptionTypes := provider.SubscriptionTypes
+			if len(subscriptionTypes) == 0 {
+				subscriptionTypes = providers.DefaultSubscriptionTypes()
+			}
 			result, err := tx.ExecContext(ctx, `
 				INSERT OR IGNORE INTO providers(
 					id, name, description, website, balance_api_url, usage_api_url,
-					models_api_url, models_require_credentials, enabled, is_builtin,
-					sort_order, deleted_at, created_at, updated_at
-				) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, '', ?, ?)`,
+					models_api_url, models_require_credentials,
+					subscription_types, usage_adapter, balance_adapter, models_adapter,
+					enabled, is_builtin, sort_order, deleted_at, created_at, updated_at
+				) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, '', ?, ?)`,
 				provider.ID,
 				provider.Name,
 				provider.Description,
@@ -658,6 +1141,10 @@ func (s *Store) seedProviders(ctx context.Context, definitions []providers.Provi
 				provider.UsageAPIURL,
 				provider.ModelsAPIURL,
 				boolPtrValue(provider.ModelsRequireCredentials),
+				encodeSubscriptionTypes(subscriptionTypes),
+				adapterFromCapability(provider.Capabilities.Usage),
+				adapterFromCapability(provider.Capabilities.Balance),
+				adapterFromCapability(provider.Capabilities.Models),
 				position,
 				now,
 				now,
@@ -670,38 +1157,73 @@ func (s *Store) seedProviders(ctx context.Context, definitions []providers.Provi
 				return fmt.Errorf("seed provider %q rows: %w", provider.ID, err)
 			}
 			if affected == 0 {
+				if err := syncBuiltinDeclarations(ctx, tx, provider); err != nil {
+					return err
+				}
 				continue
 			}
 			for planPosition, plan := range provider.Plans {
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO provider_plans(
-						provider_id, id, name, usage_api_url, models_api_url,
-						models_require_credentials, sort_order
-					) VALUES(?, ?, ?, ?, ?, ?, ?)`,
-					provider.ID,
-					plan.ID,
-					plan.Name,
-					plan.UsageAPIURL,
-					plan.ModelsAPIURL,
-					boolPtrValue(plan.ModelsRequireCredentials),
-					planPosition,
-				); err != nil {
-					return fmt.Errorf("seed plan %q/%q: %w", provider.ID, plan.ID, err)
+				if err := insertProviderPlan(ctx, tx, provider.ID, plan, planPosition); err != nil {
+					return err
 				}
 			}
 			for fieldPosition, field := range provider.CredentialFields {
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO provider_credential_fields(
-						provider_id, key, label, type, sort_order
-					) VALUES(?, ?, ?, ?, ?)`,
-					provider.ID, field.Key, field.Label, field.Type, fieldPosition,
-				); err != nil {
-					return fmt.Errorf("seed credential field %q/%q: %w", provider.ID, field.Key, err)
+				if err := insertCredentialField(ctx, tx, provider.ID, field, fieldPosition); err != nil {
+					return err
 				}
 			}
 		}
 		return nil
 	})
+}
+
+// syncBuiltinDeclarations refreshes the read-only declaration columns of an
+// existing built-in provider row (and its plans/credential fields) without
+// touching user-editable fields.
+func syncBuiltinDeclarations(ctx context.Context, tx *sql.Tx, provider providers.Provider) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE providers SET
+			usage_adapter = ?, balance_adapter = ?, models_adapter = ?
+		WHERE id = ? AND is_builtin = 1`,
+		adapterFromCapability(provider.Capabilities.Usage),
+		adapterFromCapability(provider.Capabilities.Balance),
+		adapterFromCapability(provider.Capabilities.Models),
+		provider.ID,
+	); err != nil {
+		return fmt.Errorf("sync provider declarations %q: %w", provider.ID, err)
+	}
+	for _, plan := range provider.Plans {
+		var usageSupported, balanceSupported, modelsSupported any
+		var usageAdapter, balanceAdapter, modelsAdapter string
+		if plan.Capabilities != nil {
+			usageSupported, usageAdapter = planCapabilityArgs(plan.Capabilities.Usage)
+			balanceSupported, balanceAdapter = planCapabilityArgs(plan.Capabilities.Balance)
+			modelsSupported, modelsAdapter = planCapabilityArgs(plan.Capabilities.Models)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE provider_plans SET
+				usage_supported = ?, usage_adapter = ?,
+				balance_supported = ?, balance_adapter = ?,
+				models_supported = ?, models_adapter = ?
+			WHERE provider_id = ? AND id = ?`,
+			usageSupported, usageAdapter,
+			balanceSupported, balanceAdapter,
+			modelsSupported, modelsAdapter,
+			provider.ID, plan.ID,
+		); err != nil {
+			return fmt.Errorf("sync plan declarations %q/%q: %w", provider.ID, plan.ID, err)
+		}
+	}
+	for _, field := range provider.CredentialFields {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE provider_credential_fields SET required = ?
+			WHERE provider_id = ? AND key = ?`,
+			boolInt(field.Required), provider.ID, field.Key,
+		); err != nil {
+			return fmt.Errorf("sync credential field %q/%q: %w", provider.ID, field.Key, err)
+		}
+	}
+	return nil
 }
 
 func nullBoolPtr(value sql.NullInt64) *bool {
