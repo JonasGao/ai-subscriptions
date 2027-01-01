@@ -34,13 +34,28 @@ func seedProvidersFromJSON(t *testing.T) []providers.Provider {
 	return list
 }
 
+// builtinSeedProvidersWithDefaults decodes the seed file and applies the
+// runtime metadata every seeded row gets (enabled, built-in). #52 added those
+// wire fields; the seed file still carries definition fields only.
+func builtinSeedProvidersWithDefaults(t *testing.T) []providers.Provider {
+	t.Helper()
+	list := seedProvidersFromJSON(t)
+	enabled, isBuiltin := true, true
+	for i := range list {
+		list[i].Enabled = &enabled
+		list[i].IsBuiltin = &isBuiltin
+	}
+	return list
+}
+
 // TestSeededProvidersMatchBuiltinSeedBaseline re-baselines the old
 // TestDefaultProvidersJSONMatchesOldStack. The registry is no longer a Go
 // constant: a fresh SQLite database is seeded from the built-in initialization
 // data (internal/providers/seeddata) and the catalogue reads the rows back.
-// Pinning the read-back JSON to the seed baseline proves the migration, seeding
-// and rehydration preserve every field (order, omitempty, tri-state flags and
-// raw '&' in fangzhou URLs), so /api/providers keeps its established shape.
+// Pinning the read-back JSON to the seed baseline (plus the runtime defaults
+// enabled/isBuiltin added in #52) proves the migration, seeding and rehydration
+// preserve every field (order, omitempty, tri-state flags and raw '&' in
+// fangzhou URLs), so /api/providers keeps its established shape.
 func TestSeededProvidersMatchBuiltinSeedBaseline(t *testing.T) {
 	s := openTestStore(t)
 
@@ -49,7 +64,7 @@ func TestSeededProvidersMatchBuiltinSeedBaseline(t *testing.T) {
 		t.Fatalf("Providers: %v", err)
 	}
 	gotJSON := marshalAligned(t, got)
-	wantJSON := seeddata.JSON()
+	wantJSON := marshalAligned(t, builtinSeedProvidersWithDefaults(t))
 	if !bytes.Equal(gotJSON, wantJSON) {
 		t.Errorf("seeded provider JSON differs from built-in seed data\n got: %s\nwant: %s", gotJSON, wantJSON)
 	}
@@ -294,14 +309,14 @@ func TestOpenUpgradesVersion5DatabaseWithBuiltinProviders(t *testing.T) {
 	}
 	defer s.Close()
 
-	if got := s.SchemaVersion(); got != 6 {
-		t.Fatalf("schema version = %d, want 6", got)
+	if got := s.SchemaVersion(); got != latestSchemaVersion {
+		t.Fatalf("schema version = %d, want %d", got, latestSchemaVersion)
 	}
 	got, err := s.Providers()
 	if err != nil {
 		t.Fatalf("Providers: %v", err)
 	}
-	if !bytes.Equal(marshalAligned(t, got), seeddata.JSON()) {
+	if !bytes.Equal(marshalAligned(t, got), marshalAligned(t, builtinSeedProvidersWithDefaults(t))) {
 		t.Error("upgraded database providers differ from the built-in seed data")
 	}
 	sub, err := s.SubscriptionByID("legacy-sub")

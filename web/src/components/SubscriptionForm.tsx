@@ -79,6 +79,38 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
     props.categories.length ? props.categories : defaultCategories
   );
   const providers = createMemo<Provider[]>(() => props.providers);
+  // Disabled providers are hidden from new subscriptions; when editing, the
+  // subscription's current provider stays selectable even if it was disabled.
+  const selectableProviders = createMemo<Provider[]>(() => {
+    const editing = props.subscription !== undefined;
+    return providers().filter(
+      (provider) =>
+        provider.enabled !== false ||
+        (editing && provider.id === formData().provider)
+    );
+  });
+  const defaultProvider = () => {
+    const other = providers().find((provider) => provider.id === "other");
+    if (!other || other.enabled !== false) return "other";
+    return (
+      providers().find((provider) => provider.enabled !== false)?.id ?? "other"
+    );
+  };
+  // Keep the select's DOM value in sync when provider options update, so an
+  // edited subscription's disabled provider stays selected.
+  let providerSelect: HTMLSelectElement | undefined;
+  createEffect(() => {
+    const current = formData().provider;
+    selectableProviders();
+    if (
+      providerSelect &&
+      Array.from(providerSelect.options).some(
+        (option) => option.value === current
+      )
+    ) {
+      providerSelect.value = current;
+    }
+  });
   const providerConfig = createMemo(() =>
     providers().find((provider) => provider.id === formData().provider)
   );
@@ -136,7 +168,10 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
     // half-filled form.
     untrack(() => {
       if (!subscription) {
-        setFormData(emptyFormData(categories()[0] ?? defaultCategories[0]));
+        setFormData({
+          ...emptyFormData(categories()[0] ?? defaultCategories[0]),
+          provider: defaultProvider(),
+        });
         return;
       }
       setFormData({
@@ -280,6 +315,7 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
               <span>提供商 *</span>
               <select
                 id="provider"
+                ref={providerSelect}
                 value={formData().provider}
                 onChange={(event) =>
                   patch({
@@ -288,12 +324,12 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
                   })
                 }
               >
-                <For each={providers()}>
+                <For each={selectableProviders()}>
                   {(provider) => (
                     <option value={provider.id}>{provider.name}</option>
                   )}
                 </For>
-                <Show when={!providers().length}>
+                <Show when={!selectableProviders().length}>
                   <option value="other">其他</option>
                 </Show>
               </select>

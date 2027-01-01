@@ -44,4 +44,14 @@ type Provider struct {
 	ModelsRequireCredentials *bool             `json:"modelsRequireCredentials,omitempty"`
 	CredentialFields         []CredentialField `json:"credentialFields,omitempty"`
 	Plans                    []PlanDefinition  `json:"plans,omitempty"`
+	// Enabled is false for a disabled provider: it stays resolvable for
+	// existing subscriptions and tools but is hidden from new-record options.
+	// Pointer + omitempty keeps the built-in seed file definition-only while
+	// database rows always serialise true or false.
+	Enabled *bool `json:"enabled,omitempty"`
+	// IsBuiltin marks providers seeded from the built-in definitions.
+	IsBuiltin *bool `json:"isBuiltin,omitempty"`
+	// Deleted marks a tombstoned built-in provider; only the management
+	// listing (includeDeleted) includes such rows so they can be restored.
+	Deleted bool `json:"deleted,omitempty"`
 }

@@ -116,9 +116,21 @@ export interface Provider {
   modelsRequireCredentials?: boolean;
   credentialFields?: CredentialField[];
   plans?: PlanDefinition[];
+  /** False hides the provider from new subscription/tool options (#52). */
+  enabled?: boolean;
+  /** True for providers seeded from the built-in definitions (#52). */
+  isBuiltin?: boolean;
+  /** True for tombstoned built-ins in the includeDeleted management list. */
+  deleted?: boolean;
   supportsBalanceQuery?: boolean;
   supportsUsageQuery?: boolean;
   supportsModelsQuery?: boolean;
+}
+
+/** ProviderReference names a subscription or tool referencing a provider. */
+export interface ProviderReference {
+  id: string;
+  name: string;
 }
 
 /**

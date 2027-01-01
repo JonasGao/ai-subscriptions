@@ -31,6 +31,10 @@ type Options struct {
 	// query routing and test connection (ADR-0020). Nil serves an empty
 	// catalogue (store-less router tests only).
 	Providers ProviderCatalog
+	// ProviderAdmin is the provider-management surface (#52): create, update,
+	// enable/disable, delete and restore-default. Nil leaves those routes
+	// unregistered.
+	ProviderAdmin ProviderAdmin
 	// Auth verifies session cookies and owns credentials. Nil disables the
 	// session gate's ability to authenticate anyone, which only tests use.
 	Auth AuthService
@@ -80,6 +84,12 @@ func New(opts Options) http.Handler {
 		}
 		api.Get("/providers", handleProviders(opts))
 		api.Get("/providers/unregistered", handleUnregisteredProviders(opts))
+		if opts.ProviderAdmin != nil {
+			api.Post("/providers", handleCreateProvider(opts))
+			api.Put("/providers/{id}", handleUpdateProvider(opts))
+			api.Delete("/providers/{id}", handleDeleteProvider(opts))
+			api.Post("/providers/{id}/restore", handleRestoreProvider(opts))
+		}
 		api.Post("/test-connection", handleTestConnection(opts))
 		if opts.Data != nil {
 			api.Get("/subscriptions", handleListSubscriptions(opts))

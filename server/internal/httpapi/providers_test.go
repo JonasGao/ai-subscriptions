@@ -43,8 +43,9 @@ func getJSON(t *testing.T, handler http.Handler, path string, cookies ...*http.C
 // (ADR-0020) and GET /api/providers serialises those rows enriched with
 // capability flags and zero reference counts. The baseline file now describes
 // the new data source (seeded database rows), pinning the response shape for a
-// fresh install; TestProvidersRouteReadsDatabase proves edits/tombstones in the
-// database flow through the same endpoint.
+// fresh install; #52 added the enabled/isBuiltin fields to every row.
+// TestProvidersRouteReadsDatabase proves edits/tombstones in the database flow
+// through the same endpoint.
 func TestProvidersRoutesServeSeededBuiltinShape(t *testing.T) {
 	srv, session := newSessionRouter(t, Options{})
 
@@ -135,13 +136,20 @@ func TestUnregisteredProvidersRoute(t *testing.T) {
 func TestProvidersRoutesRejectNonGET(t *testing.T) {
 	srv, session := newSessionRouter(t, Options{})
 
-	for _, path := range []string{"/api/providers", "/api/providers/unregistered"} {
-		req := httptest.NewRequest(http.MethodPost, path, nil)
+	// #52 made POST /api/providers the create route; every other unsupported
+	// method on the provider routes still answers 405.
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPatch, "/api/providers"},
+		{http.MethodPut, "/api/providers"},
+		{http.MethodPost, "/api/providers/unregistered"},
+		{http.MethodPatch, "/api/providers/unregistered"},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.AddCookie(session)
 		rec := httptest.NewRecorder()
 		srv.ServeHTTP(rec, req)
 		if rec.Code != http.StatusMethodNotAllowed {
-			t.Errorf("POST %s status = %d, want 405", path, rec.Code)
+			t.Errorf("%s %s status = %d, want 405", tc.method, tc.path, rec.Code)
 		}
 	}
 }

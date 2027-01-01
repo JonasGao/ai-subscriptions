@@ -41,6 +41,9 @@ func newSessionRouterWithStore(t *testing.T, opts Options) (http.Handler, *http.
 	if opts.Providers == nil {
 		opts.Providers = db
 	}
+	if opts.ProviderAdmin == nil {
+		opts.ProviderAdmin = db
+	}
 	if opts.Tools == nil {
 		opts.Tools = db
 	}

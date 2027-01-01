@@ -6,6 +6,7 @@ import type {
   SubscriptionFormData,
   Tag,
   Provider,
+  ProviderReference,
   EnrichedProvider,
   UnregisteredProviderName,
 } from "./types";
@@ -55,8 +56,13 @@ export function fetchProviders(): Promise<Provider[]> {
 }
 
 /** fetchProviderRegistry reads /api/providers with its enriched counts/flags. */
-export function fetchProviderRegistry(): Promise<EnrichedProvider[]> {
-  return requestJSON<EnrichedProvider[]>("/api/providers");
+export function fetchProviderRegistry(
+  includeDeleted = false
+): Promise<EnrichedProvider[]> {
+  const path = includeDeleted
+    ? "/api/providers?includeDeleted=1"
+    : "/api/providers";
+  return requestJSON<EnrichedProvider[]>(path);
 }
 
 /** fetchUnregisteredProviders reads custom provider names in use. */
@@ -64,6 +70,102 @@ export function fetchUnregisteredProviders(): Promise<
   UnregisteredProviderName[]
 > {
   return requestJSON<UnregisteredProviderName[]>("/api/providers/unregistered");
+}
+
+export interface ProviderCreateInput {
+  id: string;
+  name: string;
+  description?: string;
+  website?: string;
+}
+
+export interface ProviderUpdateInput {
+  name?: string;
+  description?: string;
+  website?: string;
+  enabled?: boolean;
+}
+
+/** ProviderInUseError carries the records blocking a provider deletion. */
+export class ProviderInUseError extends ApiError {
+  readonly subscriptions: ProviderReference[];
+  readonly tools: ProviderReference[];
+
+  constructor(
+    message: string,
+    subscriptions: ProviderReference[],
+    tools: ProviderReference[]
+  ) {
+    super(message, 409);
+    this.name = "ProviderInUseError";
+    this.subscriptions = subscriptions;
+    this.tools = tools;
+  }
+}
+
+export function createProvider(input: ProviderCreateInput): Promise<Provider> {
+  return requestJSON<Provider>("/api/providers", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateProvider(
+  id: string,
+  updates: ProviderUpdateInput
+): Promise<Provider> {
+  return requestJSON<Provider>(`/api/providers/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(updates),
+  });
+}
+
+export function restoreProvider(id: string): Promise<Provider> {
+  return requestJSON<Provider>(
+    `/api/providers/${encodeURIComponent(id)}/restore`,
+    { method: "POST" }
+  );
+}
+
+/**
+ * deleteProvider removes an unreferenced provider. A referenced provider is
+ * refused by the server (409); the error carries the referencing subscriptions
+ * and tools so the page can list their names.
+ */
+export async function deleteProvider(
+  id: string
+): Promise<{ success: boolean }> {
+  const res = await fetch(`/api/providers/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    let message = `请求失败（${res.status}）`;
+    let body: {
+      error?: string;
+      subscriptions?: ProviderReference[];
+      tools?: ProviderReference[];
+    } | null = null;
+    try {
+      body = await res.json();
+      if (body?.error) message = body.error;
+    } catch {
+      // Non-JSON error bodies keep the status-based message.
+    }
+    if (
+      body &&
+      (Array.isArray(body.subscriptions) || Array.isArray(body.tools))
+    ) {
+      throw new ProviderInUseError(
+        message,
+        body.subscriptions ?? [],
+        body.tools ?? []
+      );
+    }
+    throw new ApiError(message, res.status);
+  }
+  return (await res.json()) as { success: boolean };
 }
 
 export function createSubscription(

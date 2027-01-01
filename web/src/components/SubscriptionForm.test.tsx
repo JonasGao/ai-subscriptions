@@ -28,6 +28,11 @@ const providers: Provider[] = [
     name: "Anthropic",
     credentialFields: [{ key: "apiKey", label: "API Key", type: "password" }],
   },
+  {
+    id: "retired",
+    name: "已停用服务商",
+    enabled: false,
+  },
 ];
 
 function makeSubscription(overrides: Partial<Subscription> = {}): Subscription {
@@ -142,5 +147,33 @@ describe("SubscriptionForm credentials", () => {
     const { result } = renderForm(makeSubscription({ provider: "anthropic" }));
 
     expect(result.queryByRole("button", { name: /认证凭据/ })).toBeNull();
+  });
+
+  it("hides disabled providers from the provider options of a new subscription", () => {
+    const { result } = renderForm();
+
+    const select = result.getByLabelText("提供商 *") as HTMLSelectElement;
+    const values = Array.from(select.options).map((option) => option.value);
+    expect(values).toContain("moonshot");
+    expect(values).toContain("anthropic");
+    expect(values).not.toContain("retired");
+  });
+
+  it("keeps the edited subscription's disabled provider as the current value", async () => {
+    const { onSubmit, result } = renderForm(
+      makeSubscription({ provider: "retired", planId: undefined })
+    );
+
+    const select = result.getByLabelText("提供商 *") as HTMLSelectElement;
+    const values = Array.from(select.options).map((option) => option.value);
+    expect(select.value).toBe("retired");
+    expect(values).toContain("retired");
+
+    fireEvent.submit(document.querySelector("form")!);
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "retired" })
+      );
+    });
   });
 });

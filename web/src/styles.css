@@ -1909,6 +1909,14 @@ body {
   gap: 1.25rem;
 }
 
+.providers-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 .providers-header h2 {
   margin: 0;
   font-size: 1.5rem;
@@ -1917,6 +1925,31 @@ body {
 .providers-header .tagline {
   margin-top: 0.35rem;
   font-size: 0.875rem;
+}
+
+.providers-header button {
+  border: 1px solid var(--accent);
+  border-radius: 0;
+  background: var(--rail);
+  color: #f2efe6;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.providers-header button.ghost,
+.provider-card-actions button.ghost,
+.unregistered-actions button.ghost {
+  border-color: color-mix(in srgb, var(--fg) 36%, transparent);
+  background: transparent;
+  color: var(--fg);
+}
+
+.provider-card-actions button.danger {
+  border-color: #c2452d;
+  background: #c2452d;
+  color: #fbfaf4;
 }
 
 .provider-grid {
@@ -1981,6 +2014,75 @@ body {
 .provider-badge-outline {
   color: var(--muted);
   border-color: color-mix(in srgb, var(--fg) 38%, transparent);
+}
+
+.provider-badge-danger {
+  color: #a33a22;
+  border-color: #d9a08c;
+  background: #f7ebe6;
+}
+
+.provider-badge-warn {
+  color: #8a5a12;
+  border-color: #d9b77a;
+  background: #f7f0e0;
+}
+
+.provider-readonly-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-style: italic;
+}
+
+.provider-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: auto;
+}
+
+.provider-card-actions button {
+  border: 1px solid color-mix(in srgb, var(--fg) 36%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  padding: 0.35rem 0.7rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.provider-card-actions button.danger {
+  border-color: #c2452d;
+  background: #c2452d;
+  color: #fbfaf4;
+}
+
+.provider-card-actions button:hover {
+  filter: brightness(1.08);
+}
+
+.unregistered-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.unregistered-actions button {
+  border: 1px solid color-mix(in srgb, var(--fg) 36%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  padding: 0.25rem 0.6rem;
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.unregistered-actions button:hover {
+  filter: brightness(1.08);
 }
 
 .provider-description {
@@ -2114,7 +2216,10 @@ body {
 :root.dark .auth-form button,
 :root.dark .shell button,
 :root.dark .tools-header button,
-:root.dark .tool-card-actions button {
+:root.dark .tool-card-actions button,
+:root.dark .providers-header button,
+:root.dark .provider-card-actions button,
+:root.dark .unregistered-actions button {
   color: #1b2a33;
 }
 
@@ -2122,7 +2227,10 @@ body {
 :root.dark .form-actions button.ghost,
 :root.dark .auth-form button.ghost,
 :root.dark .tools-header button.ghost,
-:root.dark .tool-card-actions button.ghost {
+:root.dark .tool-card-actions button.ghost,
+:root.dark .providers-header button.ghost,
+:root.dark .provider-card-actions button.ghost,
+:root.dark .unregistered-actions button.ghost {
   color: var(--fg);
 }
 
@@ -2131,6 +2239,9 @@ body {
 :root.dark .auth-form button.danger,
 :root.dark .tools-header button.danger,
 :root.dark .tool-card-actions button.danger,
+:root.dark .providers-header button.danger,
+:root.dark .provider-card-actions button.danger,
+:root.dark .unregistered-actions button.danger,
 :root.dark .proxy-page button.danger,
 :root.dark .proxy-dialog button.danger {
   color: #fff;
@@ -2203,6 +2314,18 @@ body {
   color: #8aa6b5;
   border-color: #274c63;
   background: #16242e;
+}
+
+:root.dark .provider-badge-danger {
+  color: #e4654b;
+  border-color: #5c2a1c;
+  background: #2e1712;
+}
+
+:root.dark .provider-badge-warn {
+  color: #e5c168;
+  border-color: #5c3a16;
+  background: #2e1f0e;
 }
 
 /* ---------- notifications page (#44) ---------- */
@@ -2967,6 +3090,9 @@ button {
 .form-actions button,
 .tools-header button,
 .tool-card-actions button,
+.providers-header button,
+.provider-card-actions button,
+.unregistered-actions button,
 .notifications-page button.primary,
 .notifications-dialog button.primary,
 .auth-form button,
@@ -2983,6 +3109,9 @@ button {
 :root.dark .subscriptions-toolbar button,
 :root.dark .form-actions button,
 :root.dark .tools-header button,
+:root.dark .providers-header button,
+:root.dark .provider-card-actions button,
+:root.dark .unregistered-actions button,
 :root.dark .auth-form button {
   color: var(--tt-on-ink);
 }
@@ -2991,6 +3120,9 @@ button {
 .auth-form button.ghost,
 .tools-header button.ghost,
 .tool-card-actions button.ghost,
+.providers-header button.ghost,
+.provider-card-actions button.ghost,
+.unregistered-actions button.ghost,
 .notifications-page button.ghost,
 .notifications-dialog button.ghost {
   background: transparent;
@@ -2999,14 +3131,18 @@ button {
 .subscriptions-toolbar button.danger:not(:disabled),
 .form-actions button.danger:not(:disabled),
 .tools-header button.danger:not(:disabled),
-.tool-card-actions button.danger:not(:disabled) {
+.tool-card-actions button.danger:not(:disabled),
+.provider-card-actions button.danger:not(:disabled) {
   background: var(--tt-signal);
   border-color: var(--tt-signal);
 }
 .subscriptions-toolbar button:hover,
 .form-actions button:hover,
 .tools-header button:hover,
-.tool-card-actions button:hover {
+.tool-card-actions button:hover,
+.providers-header button:hover,
+.provider-card-actions button:hover,
+.unregistered-actions button:hover {
   filter: brightness(1.14);
 }
 

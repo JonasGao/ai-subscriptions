@@ -5,6 +5,7 @@ import {
   createEffect,
   createSignal,
   For,
+  untrack,
   type Component,
 } from "solid-js";
 import { defaultCategories } from "../subscriptions/types";
@@ -21,7 +22,7 @@ interface ToolFormProps {
   onOpenChange: (open: boolean) => void;
   tool?: Tool | null;
   categories: string[];
-  providers: { id: string; name: string }[];
+  providers: { id: string; name: string; enabled?: boolean }[];
   onSubmit: (data: ToolFormData) => Promise<boolean> | boolean;
 }
 
@@ -56,12 +57,47 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
   const [urlError, setUrlError] = createSignal("");
   const categories = () =>
     props.categories.length ? props.categories : defaultCategories;
+  // Disabled providers are hidden when adding a tool; editing keeps the
+  // tool's current provider selectable even if it was disabled.
+  const selectableProviders = () =>
+    props.providers.filter(
+      (provider) =>
+        provider.enabled !== false ||
+        (props.tool != null && provider.id === formData().provider)
+    );
+  const defaultProvider = () => {
+    const other = props.providers.find((provider) => provider.id === "other");
+    if (!other || other.enabled !== false) return "other";
+    return (
+      props.providers.find((provider) => provider.enabled !== false)?.id ??
+      "other"
+    );
+  };
+
+  // Keep the select's DOM value in sync when provider options arrive
+  // asynchronously (the page fetches providers after the tools list).
+  let providerSelect: HTMLSelectElement | undefined;
+  createEffect(() => {
+    const current = formData().provider;
+    selectableProviders();
+    if (
+      providerSelect &&
+      Array.from(providerSelect.options).some(
+        (option) => option.value === current
+      )
+    ) {
+      providerSelect.value = current;
+    }
+  });
 
   createEffect(() => {
     const tool = props.tool;
     setUrlError("");
     if (!tool) {
-      setFormData(emptyForm(categories()[0] ?? defaultCategories[0] ?? ""));
+      setFormData({
+        ...emptyForm(categories()[0] ?? defaultCategories[0] ?? ""),
+        provider: untrack(defaultProvider),
+      });
       return;
     }
     setFormData({
@@ -160,12 +196,13 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
                 <span>提供商 *</span>
                 <select
                   id="tool-provider"
+                  ref={providerSelect}
                   value={formData().provider}
                   onChange={(event) =>
                     patch({ provider: event.currentTarget.value })
                   }
                 >
-                  <For each={props.providers}>
+                  <For each={selectableProviders()}>
                     {(provider) => (
                       <option value={provider.id}>{provider.name}</option>
                     )}

@@ -80,14 +80,15 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(httpapi.Options{
-			Assets:       assets,
-			Auth:         authService,
-			Data:         db,
-			Providers:    db,
-			ProviderRefs: db,
-			Proxy:        db,
-			Notify:       db,
-			Tools:        db,
+			Assets:        assets,
+			Auth:          authService,
+			Data:          db,
+			Providers:     db,
+			ProviderAdmin: db,
+			ProviderRefs:  db,
+			Proxy:         db,
+			Notify:        db,
+			Tools:         db,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
