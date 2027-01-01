@@ -142,8 +142,12 @@ _Avoid_: handler, 查询插件, query plugin
 _Avoid_: 内置 handler, 原生 provider
 
 **脚本适配器（Script Adapter）**:
-用户为某个提供商编写的查询适配器，一段脚本同时承担该提供商的用量查询和余额查询。站点没有查询接口时，由脚本完成登录并从站点的接口或页面中取得额度。
+用户为某个提供商编写的**查询适配器**，由程序内嵌的 JS 引擎执行，只能通过注入的 `http` 库访问网络；一段脚本同时承担该提供商的**用量查询**和**余额查询**。站点没有查询接口时，由脚本完成登录并从站点的接口或页面中取得额度。
 _Avoid_: 自定义 handler, 插件脚本, 自定义查询
+
+**注入 HTTP 库（Injected HTTP Library）**:
+宿主注入**脚本适配器**的 HTTP 访问接口，脚本只能通过它访问网络。
+_Avoid_: fetch, HTTP client, 请求封装
 
 **凭据（Credential）**:
 订阅访问提供商时使用的认证信息，例如 API Key、密钥对或用户名和密码，加密保存在订阅上。
@@ -152,10 +156,6 @@ _Avoid_: 密钥, secret
 **凭据表单结构（Credential Schema）**:
 提供商对其凭据字段的声明：每个字段的键、标签、类型和是否必填。订阅表单按它录入凭据，查询适配器按它读取凭据。
 _Avoid_: 凭据模板, credential fields, 认证字段
-
-**脚本依赖（Script Dependency）**:
-脚本适配器使用的外部软件包，按提供商单独声明和安装，提供商之间互不共享。
-_Avoid_: node_modules, npm 包, 第三方库
 
 **标签（Tag）**:
 可复用、区分大小写的订阅描述符，可关联零条或多条 AI 订阅；未被使用的标签仍可保留。
@@ -182,7 +182,6 @@ _Avoid_: Category, label
 - **Provider → Subscription**: 提供商声明支持周期性订阅、一次性订阅或两者，订阅只能选用声明范围内的类型
 - **Provider → Query Adapter**: 提供商声明的每项查询能力绑定一个查询适配器，订阅方案可以覆盖所属提供商的内置适配器
 - **Provider → Credential Schema**: 提供商声明一个凭据表单结构，该提供商的订阅凭据按它组织
-- **Script Adapter → Script Dependency**: 脚本适配器可以使用所属提供商的脚本依赖
 - **Model Query ⊥ Query Cooldown**: 模型查询不触发查询冷却
 - **Usage Query / Balance Query → Query Cooldown**: 成功的用量查询或余额查询触发查询冷却
 - **Quota Window → Reset-Time Urgency Color**: 重置时间紧迫度颜色提示窗口接近重置的程度
