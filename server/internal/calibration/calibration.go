@@ -24,10 +24,17 @@ import (
 // credentials; tests inject a fake to state the exact result per case.
 type UsageFetcher func(ctx context.Context, sub model.Subscription) (providers.UsageResult, bool)
 
+// ProviderCatalog is the read-only provider directory calibration consults
+// (ADR-0020). The store implements it; tests can inject a fixture.
+type ProviderCatalog interface {
+	ProviderByID(id string) (providers.Provider, bool)
+}
+
 // Service runs query-driven reset-time calibration.
 type Service struct {
-	Data  *store.Store
-	Fetch UsageFetcher
+	Data    *store.Store
+	Fetch   UsageFetcher
+	Catalog ProviderCatalog
 }
 
 // New builds a Service bound to a store, credential cipher and outbound HTTP
@@ -37,7 +44,7 @@ func New(data *store.Store, cipher *crypto.Cipher, client providers.HTTPDoer) *S
 	if cipher == nil {
 		cipher = crypto.NewFromEnv(os.Getenv)
 	}
-	service := &Service{Data: data}
+	service := &Service{Data: data, Catalog: data}
 	service.Fetch = service.defaultFetch(cipher, client)
 	return service
 }
@@ -93,7 +100,11 @@ func (s *Service) defaultFetch(cipher *crypto.Cipher, client providers.HTTPDoer)
 			skip(sub, "not recurring", "")
 			return providers.UsageResult{}, false
 		}
-		provider, ok := providers.ProviderByID(sub.Provider)
+		var provider providers.Provider
+		var ok bool
+		if s.Catalog != nil {
+			provider, ok = s.Catalog.ProviderByID(sub.Provider)
+		}
 		if !ok || providers.ResolveUsageAPIURL(provider, sub.PlanID) == "" {
 			skip(sub, "no usage API URL", "")
 			return providers.UsageResult{}, false

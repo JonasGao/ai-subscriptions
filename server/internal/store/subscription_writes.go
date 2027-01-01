@@ -76,8 +76,9 @@ func (s *Store) CreateSubscription(input SubscriptionInput, tagNames []string) (
 		return nil, err
 	}
 
-	// ADR-0005: the persisted planId is derived from provider/type/planId.
-	planID, err := resolvePlanIDOnCreate(input)
+	// ADR-0005: the persisted planId is derived from provider/type/planId
+	// using the store's read-only provider catalogue (ADR-0020).
+	planID, err := s.resolvePlanIDOnCreate(input)
 	if err != nil {
 		return nil, err
 	}

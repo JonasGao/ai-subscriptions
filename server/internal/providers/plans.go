@@ -20,14 +20,10 @@ type PlanChanges struct {
 	PlanID           *string
 }
 
-// ProviderByID returns the registry entry for id (zero value when unknown).
-func ProviderByID(id string) (Provider, bool) {
-	for _, p := range DefaultProviders() {
-		if p.ID == id {
-			return p, true
-		}
-	}
-	return Provider{}, false
+// Catalog is the read-only provider directory that plan resolution consults
+// (ADR-0020). The SQLite store implements it; tests inject a fixture.
+type Catalog interface {
+	ProviderByID(id string) (Provider, bool)
 }
 
 // ResolvePlanID ports lib/db.ts resolvePlanId:
@@ -35,12 +31,16 @@ func ProviderByID(id string) (Provider, bool) {
 //   - recurring, no plans → empty
 //   - recurring, single plan → that plan (implicitly assigned)
 //   - recurring, multiple plans → planId required, must exist
-func ResolvePlanID(providerID, subscriptionType, planID string) (string, error) {
+func ResolvePlanID(catalog Catalog, providerID, subscriptionType, planID string) (string, error) {
 	if subscriptionType != "recurring" {
 		return "", nil
 	}
 
-	provider, ok := ProviderByID(providerID)
+	var provider Provider
+	var ok bool
+	if catalog != nil {
+		provider, ok = catalog.ProviderByID(providerID)
+	}
 	if !ok || len(provider.Plans) == 0 {
 		return "", nil
 	}
@@ -61,14 +61,14 @@ func ResolvePlanID(providerID, subscriptionType, planID string) (string, error) 
 }
 
 // ResolvePlanIDOnCreate applies the plan rules to a new subscription.
-func ResolvePlanIDOnCreate(sel PlanSelection) (string, error) {
-	return ResolvePlanID(sel.Provider, sel.SubscriptionType, sel.PlanID)
+func ResolvePlanIDOnCreate(catalog Catalog, sel PlanSelection) (string, error) {
+	return ResolvePlanID(catalog, sel.Provider, sel.SubscriptionType, sel.PlanID)
 }
 
 // ResolvePlanIDOnUpdate applies the plan rules after an update. The plan is
 // re-resolved only when the update touches provider, subscriptionType or
 // planId; otherwise the current planId is preserved untouched.
-func ResolvePlanIDOnUpdate(current PlanSelection, changes PlanChanges) (string, error) {
+func ResolvePlanIDOnUpdate(catalog Catalog, current PlanSelection, changes PlanChanges) (string, error) {
 	if changes.Provider == nil && changes.SubscriptionType == nil && changes.PlanID == nil {
 		return current.PlanID, nil
 	}
@@ -86,7 +86,7 @@ func ResolvePlanIDOnUpdate(current PlanSelection, changes PlanChanges) (string, 
 		planID = *changes.PlanID
 	}
 
-	return ResolvePlanID(provider, subscriptionType, planID)
+	return ResolvePlanID(catalog, provider, subscriptionType, planID)
 }
 
 // ResolveUsageAPIURL ports lib/api-url-resolver.ts resolveUsageApiUrl:

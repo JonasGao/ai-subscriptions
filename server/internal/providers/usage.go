@@ -98,8 +98,9 @@ func ResolveUsageHandlerKey(provider, planID string) string {
 }
 
 // usageHandlerKeys is the static registration key set of
-// lib/providers/index.ts usageHandlers. Capability flags derive from this set
-// (ADR-0006). Every registered key now has an implemented handler body
+// lib/providers/index.ts usageHandlers. Until capability declarations land
+// (#53) the capability flags derive from this set (ADR-0020). Every registered
+// key now has an implemented handler body
 // (#28/#31/#32/#33); the split between this set and UsageHandlers remains so a
 // route lookup for an unimplemented key reports a handler failure rather than
 // "unsupported".

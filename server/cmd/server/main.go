@@ -83,6 +83,7 @@ func run() error {
 			Assets:       assets,
 			Auth:         authService,
 			Data:         db,
+			Providers:    db,
 			ProviderRefs: db,
 			Proxy:        db,
 			Notify:       db,

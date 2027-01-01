@@ -69,7 +69,7 @@ func handleSubscriptionUsage(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Usage query is only supported for recurring subscriptions")
 			return
 		}
-		provider, ok := providers.ProviderByID(sub.Provider)
+		provider, ok := opts.providerByID(sub.Provider)
 		if !ok || providers.ResolveUsageAPIURL(provider, sub.PlanID) == "" {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Usage query not supported for %s", sub.Provider))
 			return
@@ -145,7 +145,7 @@ func handleSubscriptionBalance(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "Subscription not found")
 			return
 		}
-		provider, ok := providers.ProviderByID(sub.Provider)
+		provider, ok := opts.providerByID(sub.Provider)
 		if !ok || provider.BalanceAPIURL == "" {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Balance query not supported for %s", sub.Provider))
 			return
@@ -205,7 +205,7 @@ func handleSubscriptionModels(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "Subscription not found")
 			return
 		}
-		provider, ok := providers.ProviderByID(sub.Provider)
+		provider, ok := opts.providerByID(sub.Provider)
 		if !ok {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Model query not supported for %s", sub.Provider))
 			return

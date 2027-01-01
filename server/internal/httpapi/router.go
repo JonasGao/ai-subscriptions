@@ -27,6 +27,10 @@ type Options struct {
 	// ProviderRefs supplies subscription/tool references for provider
 	// enrichment. Nil means a fresh install with no references.
 	ProviderRefs ProviderRefSource
+	// Providers is the read-only provider catalogue backing /api/providers,
+	// query routing and test connection (ADR-0020). Nil serves an empty
+	// catalogue (store-less router tests only).
+	Providers ProviderCatalog
 	// Auth verifies session cookies and owns credentials. Nil disables the
 	// session gate's ability to authenticate anyone, which only tests use.
 	Auth AuthService

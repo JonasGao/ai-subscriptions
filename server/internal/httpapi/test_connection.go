@@ -65,6 +65,13 @@ func decodeProviderTestBody(r *http.Request) (provider, planID string, credentia
 // handler wins over the provider-wide balance handler; neither means the
 // provider cannot be tested. A handler error is the route's catch-all 500.
 func (opts Options) testProviderConnection(ctx context.Context, provider, planID string, credentials map[string]string) (providers.ConnectionResult, int, string) {
+	// The provider record in the database decides whether the id is known;
+	// unknown/tombstoned providers are unsupported (ADR-0020).
+	if _, ok := opts.providerByID(provider); !ok {
+		return providers.ConnectionResult{}, http.StatusBadRequest,
+			"Test connection not supported for " + provider
+	}
+
 	usageKey := providers.ResolveUsageHandlerKey(provider, planID)
 	if handler := providers.UsageHandlers(opts.providerHTTP())[usageKey]; handler != nil {
 		result, err := handler.TestConnection(ctx, credentials)

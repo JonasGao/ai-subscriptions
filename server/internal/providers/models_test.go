@@ -18,9 +18,9 @@ import (
 
 func findProvider(t *testing.T, id string) Provider {
 	t.Helper()
-	provider, ok := ProviderByID(id)
+	provider, ok := builtinCatalog(t).ProviderByID(id)
 	if !ok {
-		t.Fatalf("provider %q not found in DefaultProviders", id)
+		t.Fatalf("provider %q not found in built-in seed data", id)
 	}
 	return provider
 }

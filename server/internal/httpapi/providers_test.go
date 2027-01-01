@@ -37,16 +37,24 @@ func getJSON(t *testing.T, handler http.Handler, path string, cookies ...*http.C
 	return rec
 }
 
-func TestProvidersRoutesServeEmptyInstallShape(t *testing.T) {
+// TestProvidersRoutesServeSeededBuiltinShape re-baselines
+// TestProvidersRoutesServeEmptyInstallShape. Provider definitions are no longer
+// Go registry constants: a fresh store seeds the built-in providers into SQLite
+// (ADR-0020) and GET /api/providers serialises those rows enriched with
+// capability flags and zero reference counts. The baseline file now describes
+// the new data source (seeded database rows), pinning the response shape for a
+// fresh install; TestProvidersRouteReadsDatabase proves edits/tombstones in the
+// database flow through the same endpoint.
+func TestProvidersRoutesServeSeededBuiltinShape(t *testing.T) {
 	srv, session := newSessionRouter(t, Options{})
 
 	providersRec := getJSON(t, srv, "/api/providers", session)
-	providersWant, err := os.ReadFile("testdata/old_stack_providers_enriched.json")
+	providersWant, err := os.ReadFile("testdata/builtin_providers_enriched.json")
 	if err != nil {
-		t.Fatalf("read golden: %v", err)
+		t.Fatalf("read built-in baseline: %v", err)
 	}
 	if !bytes.Equal(providersRec.Body.Bytes(), providersWant) {
-		t.Errorf("/api/providers body differs from old stack\n got: %s\nwant: %s",
+		t.Errorf("/api/providers body differs from seeded built-in baseline\n got: %s\nwant: %s",
 			providersRec.Body.Bytes(), providersWant)
 	}
 

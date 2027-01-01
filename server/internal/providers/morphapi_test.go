@@ -258,7 +258,7 @@ func TestMorphAPIHandlerRequest(t *testing.T) {
 // TestMorphAPICapabilities pins the derived capability flags: the recurring
 // (usage) and one-time (balance) paths plus the generic models endpoint.
 func TestMorphAPICapabilities(t *testing.T) {
-	provider, ok := ProviderByID("morphapi")
+	provider, ok := builtinCatalog(t).ProviderByID("morphapi")
 	if !ok {
 		t.Fatal("morphapi missing from registry")
 	}

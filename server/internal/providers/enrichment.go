@@ -17,9 +17,9 @@ type ProviderRef struct {
 	ProviderCustom string
 }
 
-// EnrichedProvider is a registry entry plus the read-only metadata shown by the
-// /api/providers endpoint (ADR-0006): capability flags derived from the handler
-// registries and reference counts from subscriptions/tools.
+// EnrichedProvider is a provider catalogue record plus the metadata shown by
+// the /api/providers endpoint (ADR-0020): capability flags derived from the
+// handler registration maps and reference counts from subscriptions/tools.
 //
 // Field order matters: the JSON shape must stay byte-aligned with the old
 // stack's `{...provider, supportsBalanceQuery, supportsUsageQuery,
@@ -73,7 +73,8 @@ func SupportsModelsQuery(provider Provider) bool {
 }
 
 // EnrichProviders augments providers with capability flags and reference
-// counts. Pure: callers supply the registry and the current references.
+// counts. Pure: callers supply the provider catalogue rows and the current
+// references.
 func EnrichProviders(providers []Provider, subscriptions, tools []ProviderRef) []EnrichedProvider {
 	subscriptionCounts := make(map[string]int, len(subscriptions))
 	for _, sub := range subscriptions {

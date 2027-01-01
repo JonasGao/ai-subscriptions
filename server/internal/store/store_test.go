@@ -71,6 +71,7 @@ func TestOpenMigratesUserVersion(t *testing.T) {
 		"tools", "proxy_subscriptions", "proxy_tags",
 		"notification_channels", "notification_settings",
 		"balance_transition_states", "auth_user", "app_state",
+		"providers", "provider_plans", "provider_credential_fields",
 	} {
 		var name string
 		err := s.db.QueryRow(

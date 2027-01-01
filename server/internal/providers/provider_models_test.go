@@ -133,7 +133,7 @@ func TestDefaultProvidersModelsAPIURLPlanLevel(t *testing.T) {
 func TestModelsQueryCoverage(t *testing.T) {
 	t.Run("exactly the 13 query-plumbed providers are models-capable", func(t *testing.T) {
 		capable := []string{}
-		for _, provider := range DefaultProviders() {
+		for _, provider := range builtinSeedProviders(t) {
 			if SupportsModelsQuery(provider) {
 				capable = append(capable, provider.ID)
 			}

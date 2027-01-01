@@ -3,31 +3,29 @@ package providers
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"testing"
+
+	"ai-subscriptions/internal/providers/seeddata"
 )
 
-// TestDefaultProvidersJSONMatchesOldStack pins the registry's JSON bytes to the
-// old stack's `JSON.stringify(defaultProviders)` output (captured under
-// testdata/), covering the "API JSON shape byte-aligned with the old stack"
-// acceptance criterion for the static registry data.
-//
-// The encoding must disable HTML escaping: the old stack emits raw `&` in the
-// fangzhou model-list URLs, which Go would otherwise turn into &.
-func TestDefaultProvidersJSONMatchesOldStack(t *testing.T) {
+// TestBuiltinSeedDataMatchesProviderWireShape re-baselines the old
+// TestDefaultProvidersJSONMatchesOldStack. The registry is no longer a Go
+// constant: built-in providers are initialization data written into SQLite
+// (ADR-0020), and runtime reads come from the database (pinned end to end by
+// store.TestSeededProvidersMatchBuiltinSeedBaseline). This test keeps checking
+// that the seed JSON and the Provider wire structs agree byte for byte —
+// field order, omitempty semantics, tri-state flags and raw '&' in fangzhou
+// URLs — because /api/providers must keep its established JSON shape.
+func TestBuiltinSeedDataMatchesProviderWireShape(t *testing.T) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(DefaultProviders()); err != nil {
+	if err := encoder.Encode(builtinSeedProviders(t)); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 	got := bytes.TrimRight(buf.Bytes(), "\n")
 
-	want, err := os.ReadFile("testdata/old_stack_providers.json")
-	if err != nil {
-		t.Fatalf("read golden: %v", err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("registry JSON differs from old stack\n got: %s\nwant: %s", got, want)
+	if want := seeddata.JSON(); !bytes.Equal(got, want) {
+		t.Errorf("seed data JSON differs from provider wire shape\n got: %s\nwant: %s", got, want)
 	}
 }
