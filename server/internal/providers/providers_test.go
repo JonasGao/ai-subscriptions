@@ -127,7 +127,7 @@ func TestCodingPlanUsage(t *testing.T) {
 func TestMoonshotUsage(t *testing.T) {
 	const usageURL = "https://api.kimi.com/coding/v1/usages"
 
-	t.Run("maps usage → weekly and the 5h (300min) limit → fiveHour", func(t *testing.T) {
+	t.Run("maps the 5h (300min) limit and ignores top-level usage", func(t *testing.T) {
 		body := `{"usage":{"limit":"1024","used":"100","remaining":"924","resetTime":"2026-03-04T04:01:38Z"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"200","used":"7","remaining":"193","resetTime":"2026-03-03T11:16:04Z"}}],"user":{"userId":"u1","region":"REGION_OVERSEA","membership":{"level":"LEVEL_BASIC"},"businessId":""}}`
 
 		result, err := FetchMoonshotUsage(context.Background(), cannedHTTPDoer{body: body}, "test-key", usageURL)
@@ -138,7 +138,9 @@ func TestMoonshotUsage(t *testing.T) {
 			t.Errorf("provider = %q, want moonshot", result.Provider)
 		}
 
-		assertWindow(t, "weekly", result.Weekly, "1024", "100", "924", "2026-03-04T04:01:38Z")
+		if result.Weekly != nil {
+			t.Errorf("weekly = %+v, want nil", result.Weekly)
+		}
 		assertWindow(t, "fiveHour", result.FiveHour, "200", "7", "193", "2026-03-03T11:16:04Z")
 
 		if result.Monthly != nil {
@@ -149,7 +151,7 @@ func TestMoonshotUsage(t *testing.T) {
 		}
 	})
 
-	t.Run("ignores limits that are not 5-hour or monthly windows", func(t *testing.T) {
+	t.Run("ignores top-level usage and limits that are not 5-hour or monthly windows", func(t *testing.T) {
 		body := `{"usage":{"limit":"1024","used":"100","remaining":"924","resetTime":"2026-03-04T04:01:38Z"},"limits":[{"window":{"duration":60,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"200","used":"7","remaining":"193","resetTime":"2026-03-03T11:16:04Z"}}]}`
 
 		result, err := FetchMoonshotUsage(context.Background(), cannedHTTPDoer{body: body}, "test-key", usageURL)
@@ -159,8 +161,8 @@ func TestMoonshotUsage(t *testing.T) {
 		if result.FiveHour != nil || result.Monthly != nil {
 			t.Errorf("fiveHour/monthly = (%v, %v), want both nil", result.FiveHour, result.Monthly)
 		}
-		if result.Weekly == nil {
-			t.Error("weekly = nil, want window")
+		if result.Weekly != nil {
+			t.Error("weekly != nil, want top-level usage ignored")
 		}
 	})
 
@@ -184,5 +186,30 @@ func TestMoonshotUsage(t *testing.T) {
 		if result.FiveHour != nil {
 			t.Errorf("fiveHour = %+v, want nil", result.FiveHour)
 		}
+	})
+
+	t.Run("maps usages month total while keeping detailed 5h values", func(t *testing.T) {
+		body := `{"usage":{"limit":"100","remaining":"100","resetTime":"2026-12-25T09:59:01.641379Z"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"100","used":"79","remaining":"21","resetTime":"2026-12-25T08:59:01.641379Z"}}],"usages":{"limit_5h":{"used_ratio":0.7919,"reset_time":"2026-12-25T08:59:00Z"},"limit_month_total":{"used_ratio":0.3239,"reset_time":"2026-12-30T09:59:16Z"},"limit_month_code":{"used_ratio":0.3202,"reset_time":"2026-12-30T09:59:16Z"}}}`
+
+		result, err := FetchMoonshotUsage(context.Background(), cannedHTTPDoer{body: body}, "test-key", usageURL)
+		if err != nil {
+			t.Fatalf("FetchMoonshotUsage: %v", err)
+		}
+		assertWindow(t, "fiveHour", result.FiveHour, "100", "79", "21", "2026-12-25T08:59:01.641379Z")
+		if result.Weekly != nil {
+			t.Errorf("weekly = %+v, want nil", result.Weekly)
+		}
+		assertWindow(t, "monthly", result.Monthly, "100", "32.39", "67.61", "2026-12-30T09:59:16Z")
+	})
+
+	t.Run("falls back to usages for 5h and month code", func(t *testing.T) {
+		body := `{"usages":{"limit_5h":{"used_ratio":0.7919,"reset_time":"2026-12-25T08:59:00Z"},"limit_month_code":{"used_ratio":0.3202,"reset_time":"2026-12-30T09:59:16Z"}}}`
+
+		result, err := FetchMoonshotUsage(context.Background(), cannedHTTPDoer{body: body}, "test-key", usageURL)
+		if err != nil {
+			t.Fatalf("FetchMoonshotUsage: %v", err)
+		}
+		assertWindow(t, "fiveHour", result.FiveHour, "100", "79.19", "20.81", "2026-12-25T08:59:00Z")
+		assertWindow(t, "monthly", result.Monthly, "100", "32.02", "67.98", "2026-12-30T09:59:16Z")
 	})
 }
