@@ -398,6 +398,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
   const [dryRunLogs, setDryRunLogs] = createSignal<string[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
+  let dryRunVersion = 0;
 
   const dialogFocus = createDialogFocus(() => props.onClose());
 
@@ -439,6 +440,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
     index: number,
     patch: Partial<{ key: string; value: string }>
   ) => {
+    clearDryRunOutput();
     setFormConfig((previous) =>
       previous.map((entry, position) =>
         position === index ? { ...entry, ...patch } : entry
@@ -447,10 +449,12 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
   };
 
   const addConfigEntry = () => {
+    clearDryRunOutput();
     setFormConfig((previous) => [...previous, { key: "", value: "" }]);
   };
 
   const removeConfigEntry = (index: number) => {
+    clearDryRunOutput();
     setFormConfig((previous) =>
       previous.filter((_, position) => position !== index)
     );
@@ -475,15 +479,33 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
     return parsed;
   };
 
+  const clearDryRunOutput = () => {
+    dryRunVersion += 1;
+    setDryRunResult(null);
+    setDryRunError(null);
+    setDryRunLogs([]);
+    setDryRunRunning(false);
+  };
+
+  const updateScript = (value: string) => {
+    setFormScript(value);
+    clearDryRunOutput();
+  };
+
   const updateDryRunCredential = (key: string, value: string) => {
+    clearDryRunOutput();
     setDryRunCredentials((previous) => ({ ...previous, [key]: value }));
   };
 
+  const updateDryRunKind = (kind: ScriptKind) => {
+    clearDryRunOutput();
+    setDryRunKind(kind);
+  };
+
   const handleDryRun = async () => {
+    clearDryRunOutput();
+    const runVersion = dryRunVersion;
     setDryRunRunning(true);
-    setDryRunError(null);
-    setDryRunResult(null);
-    setDryRunLogs([]);
     try {
       let response;
       if (editingProvider?.id) {
@@ -518,6 +540,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
           },
         });
       }
+      if (runVersion !== dryRunVersion) return;
       setDryRunLogs(response.logs ?? []);
       if (response.error) {
         setDryRunError(response.error);
@@ -525,11 +548,14 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
         setDryRunResult(JSON.stringify(response.result, null, 2));
       }
     } catch (runError) {
+      if (runVersion !== dryRunVersion) return;
       setDryRunError(
         runError instanceof Error ? runError.message : "试运行失败"
       );
     } finally {
-      setDryRunRunning(false);
+      if (runVersion === dryRunVersion) {
+        setDryRunRunning(false);
+      }
     }
   };
 
@@ -540,6 +566,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
 
   const handleSubmit = async (event: Event) => {
     event.preventDefault();
+    clearDryRunOutput();
     const id = mode === "edit" ? (editingProvider?.id ?? "") : formID().trim();
     const name = formName().trim();
     if (mode === "create" && !id) {
@@ -763,7 +790,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                   <button
                     type="button"
                     class="ghost"
-                    onClick={() => setFormScript(SCRIPT_TEMPLATE)}
+                    onClick={() => updateScript(SCRIPT_TEMPLATE)}
                   >
                     插入脚本模板
                   </button>
@@ -773,7 +800,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                   rows="12"
                   spellcheck={false}
                   value={formScript()}
-                  onInput={(event) => setFormScript(event.currentTarget.value)}
+                  onInput={(event) => updateScript(event.currentTarget.value)}
                   placeholder="(http, kind, subscription, provider) => result"
                 />
                 <p class="form-hint">
@@ -942,7 +969,9 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                       aria-label="查询类型"
                       value={dryRunKind()}
                       onChange={(event) =>
-                        setDryRunKind(event.currentTarget.value as ScriptKind)
+                        updateDryRunKind(
+                          event.currentTarget.value as ScriptKind
+                        )
                       }
                     >
                       <option value="usage">用量查询</option>

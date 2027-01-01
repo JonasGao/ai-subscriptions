@@ -1010,4 +1010,304 @@ describe("ProvidersPage", () => {
     );
     expect(within(dialog).getByText(/失败前日志/)).toBeTruthy();
   });
+
+  it("clears dry-run result and logs when the script changes after a successful run", async () => {
+    stubFetch({
+      ...routes([makeProvider()]),
+      "POST /api/providers/script/dry-run": {
+        body: {
+          result: { provider: "my-relay", weekly: null },
+          error: null,
+          logs: ["旧运行日志"],
+        },
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "新建提供商" }));
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.input(within(dialog).getByLabelText("ID *"), {
+      target: { value: "my-relay" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("名称 *"), {
+      target: { value: "我的中转" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("脚本"), {
+      target: { value: "() => ({ weekly: null })" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "添加凭据字段" })
+    );
+    fireEvent.input(within(dialog).getByLabelText("字段键"), {
+      target: { value: "token" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("试运行凭据 token"), {
+      target: { value: "temp-token" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByText(/旧运行日志/)).toBeTruthy()
+    );
+    expect(within(dialog).getByText("返回结果")).toBeTruthy();
+
+    fireEvent.input(within(dialog).getByLabelText("脚本"), {
+      target: { value: "() => { syntax error" },
+    });
+
+    await waitFor(() =>
+      expect(within(dialog).queryByText(/旧运行日志/)).toBeNull()
+    );
+    expect(within(dialog).queryByText("返回结果")).toBeNull();
+    expect(within(dialog).getByText("无脚本输出")).toBeTruthy();
+  });
+
+  it("clears dry-run output when saving is rejected", async () => {
+    stubFetch({
+      ...routes([makeProvider()]),
+      "POST /api/providers/script/dry-run": {
+        body: {
+          result: { provider: "my-relay", weekly: null },
+          error: null,
+          logs: ["试运行日志"],
+        },
+      },
+      "POST /api/providers": {
+        status: 400,
+        body: { error: "Provider script exceeds maximum length: 70000" },
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "新建提供商" }));
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.input(within(dialog).getByLabelText("ID *"), {
+      target: { value: "my-relay" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("名称 *"), {
+      target: { value: "我的中转" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("脚本"), {
+      target: { value: "() => ({ weekly: null })" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByText(/试运行日志/)).toBeTruthy()
+    );
+    expect(within(dialog).getByText("返回结果")).toBeTruthy();
+
+    fireEvent.submit(dialogForm());
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert").textContent).toContain(
+        "exceeds maximum length"
+      )
+    );
+    expect(within(dialog).queryByText(/试运行日志/)).toBeNull();
+    expect(within(dialog).queryByText("返回结果")).toBeNull();
+  });
+
+  it("shows only the latest output after a failed run is followed by a successful one", async () => {
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      script: "() => ({})",
+      config: {},
+      credentialFields: [],
+      capabilities: {
+        usage: { supported: true, adapter: "script" },
+        balance: { supported: false, adapter: "" },
+        models: { supported: false },
+      },
+    });
+    let calls = 0;
+    stubFetch({
+      ...routes([relay]),
+      "POST /api/providers/relay/script/dry-run": () => {
+        calls += 1;
+        if (calls === 1) {
+          return {
+            body: {
+              result: null,
+              error: 'usage result field "fiveHour.limit": is required',
+              logs: ["第一次日志"],
+            },
+          };
+        }
+        return {
+          body: {
+            result: { provider: "relay", weekly: null },
+            error: null,
+            logs: ["第二次日志"],
+          },
+        };
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert").textContent).toContain(
+        "fiveHour.limit"
+      )
+    );
+    expect(within(dialog).getByText(/第一次日志/)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByText(/第二次日志/)).toBeTruthy()
+    );
+    expect(within(dialog).getByText("返回结果")).toBeTruthy();
+    expect(within(dialog).getByText(/"weekly": null/)).toBeTruthy();
+    expect(within(dialog).queryByText(/第一次日志/)).toBeNull();
+    expect(within(dialog).queryByText(/fiveHour.limit/)).toBeNull();
+  });
+
+  it("clears dry-run output when config, query kind or temporary credentials change in the edit dialog", async () => {
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      script: "() => ({})",
+      config: { baseUrl: "https://relay.example.com" },
+      credentialFields: [
+        { key: "token", label: "Token", type: "password", required: true },
+      ],
+      capabilities: {
+        usage: { supported: true, adapter: "script" },
+        balance: { supported: true, adapter: "script" },
+        models: { supported: false },
+      },
+    });
+    let calls = 0;
+    stubFetch({
+      ...routes([relay]),
+      "POST /api/providers/relay/script/dry-run": () => {
+        calls += 1;
+        return {
+          body: {
+            result: { provider: "relay", run: calls },
+            error: null,
+            logs: [`第${calls}次日志`],
+          },
+        };
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.input(within(dialog).getByLabelText("试运行凭据 Token"), {
+      target: { value: "temp-token" },
+    });
+
+    const runAndExpect = async (runNumber: number) => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+      await waitFor(() =>
+        expect(
+          within(dialog).getByText(new RegExp(`第${runNumber}次日志`))
+        ).toBeTruthy()
+      );
+      expect(within(dialog).getByText("返回结果")).toBeTruthy();
+    };
+
+    await runAndExpect(1);
+    fireEvent.input(within(dialog).getByLabelText("配置值"), {
+      target: { value: "https://changed.example.com" },
+    });
+    await waitFor(() =>
+      expect(within(dialog).queryByText(/第1次日志/)).toBeNull()
+    );
+    expect(within(dialog).queryByText("返回结果")).toBeNull();
+
+    await runAndExpect(2);
+    fireEvent.change(within(dialog).getByLabelText("查询类型"), {
+      target: { value: "balance" },
+    });
+    await waitFor(() =>
+      expect(within(dialog).queryByText(/第2次日志/)).toBeNull()
+    );
+    expect(within(dialog).queryByText("返回结果")).toBeNull();
+
+    await runAndExpect(3);
+    fireEvent.input(within(dialog).getByLabelText("试运行凭据 Token"), {
+      target: { value: "another-token" },
+    });
+    await waitFor(() =>
+      expect(within(dialog).queryByText(/第3次日志/)).toBeNull()
+    );
+    expect(within(dialog).queryByText("返回结果")).toBeNull();
+  });
+
+  it("shows a running state while dry-run is pending and discards stale output after edits", async () => {
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      script: "() => ({})",
+      config: {},
+      credentialFields: [],
+      capabilities: {
+        usage: { supported: true, adapter: "script" },
+        balance: { supported: false, adapter: "" },
+        models: { supported: false },
+      },
+    });
+    let resolveDryRun: ((reply: { body: unknown }) => void) | undefined;
+    stubFetch({
+      ...routes([relay]),
+      "POST /api/providers/relay/script/dry-run": () =>
+        new Promise((resolve) => {
+          resolveDryRun = resolve;
+        }),
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    const runningButton = within(dialog).getByRole("button", {
+      name: "试运行中...",
+    }) as HTMLButtonElement;
+    expect(runningButton.disabled).toBe(true);
+
+    fireEvent.input(within(dialog).getByLabelText("脚本"), {
+      target: { value: "() => ({ changed: true })" },
+    });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "试运行" })
+      ).toBeTruthy()
+    );
+
+    resolveDryRun!({
+      body: {
+        result: { provider: "relay", stale: true },
+        error: null,
+        logs: ["过期日志"],
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(within(dialog).queryByText(/过期日志/)).toBeNull();
+    expect(within(dialog).queryByText("返回结果")).toBeNull();
+  });
 });
