@@ -54,10 +54,10 @@ export const MainPageShell: Component<MainPageShellProps> = (props) => (
         <a
           href="/providers"
           class="main-shell-icon-link"
-          title="服务商管理"
-          aria-label="服务商管理"
+          title="提供商管理"
+          aria-label="提供商管理"
         >
-          服务商
+          提供商
         </a>
         <a
           href="/change-password"

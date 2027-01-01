@@ -155,7 +155,7 @@ describe("ProvidersPage", () => {
     render(() => <ProvidersPage />);
 
     await waitFor(() =>
-      expect(screen.getByText("暂无使用中的自定义服务商名称。")).toBeTruthy()
+      expect(screen.getByText("暂无使用中的自定义提供商名称。")).toBeTruthy()
     );
   });
 });

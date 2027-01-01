@@ -119,15 +119,15 @@ _Avoid_: Absolute schedule creation, manual schedule input
 
 **提供商（Provider）**:
 提供 AI 服务的厂商或站点，可提供一个或多个订阅方案。每个提供商声明支持的订阅类型、凭据表单结构和查询能力，可以是内置提供商或自定义提供商。见 ADR-0020。
-_Avoid_: Vendor, service
+_Avoid_: Vendor, service, 服务商
 
 **内置提供商（Built-in Provider）**:
 随应用带初始定义的提供商，用户可以修改、停用或删除，也可以恢复为初始定义。
-_Avoid_: 预定义提供商, default provider
+_Avoid_: 预定义提供商, 预定义服务商, default provider
 
 **自定义提供商（Custom Provider）**:
 用户自己创建的提供商，定义完全由用户维护。
-_Avoid_: 用户提供商, 自建 provider
+_Avoid_: 用户提供商, 自定义服务商, 自建 provider
 
 **订阅方案（Plan）**:
 提供商周期性订阅下的不同服务方案，订阅可选择其一；不同方案可有不同的额度或查询能力。见 ADR-0005。

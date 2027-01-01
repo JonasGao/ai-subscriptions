@@ -152,8 +152,8 @@ export const ProvidersPage: Component = () => {
     <MainPageShell activePage="providers">
       <main class="providers-page">
         <header class="providers-header">
-          <h2>服务商管理</h2>
-          <p class="tagline">浏览预定义服务商的完整配置与引用情况（只读）</p>
+          <h2>提供商管理</h2>
+          <p class="tagline">浏览内置提供商的完整配置与引用情况（只读）</p>
         </header>
 
         <Show when={error()}>
@@ -180,7 +180,7 @@ export const ProvidersPage: Component = () => {
             }
           >
             {(registry) => (
-              <section class="provider-grid" aria-label="服务商列表">
+              <section class="provider-grid" aria-label="提供商列表">
                 <For each={registry()}>
                   {(provider) => <ProviderCard provider={provider} />}
                 </For>
@@ -189,14 +189,14 @@ export const ProvidersPage: Component = () => {
           </Show>
 
           <section class="unregistered-section">
-            <h2>未注册的服务商名称</h2>
+            <h2>未注册的提供商名称</h2>
             <p>订阅或工具选择「其他」时填写的自定义名称，按使用次数统计。</p>
             <Show
               when={unregistered().length > 0}
               fallback={
                 <div class="unregistered-card">
                   <p class="unregistered-empty">
-                    暂无使用中的自定义服务商名称。
+                    暂无使用中的自定义提供商名称。
                   </p>
                 </div>
               }

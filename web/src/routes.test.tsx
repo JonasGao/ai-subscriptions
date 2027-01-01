@@ -39,7 +39,7 @@ describe("根路径重定向", () => {
   });
 });
 
-describe("服务商注册表路由", () => {
+describe("提供商注册表路由", () => {
   it("renders /providers behind the session gate and exposes the nav entry", async () => {
     stubFetch({
       "GET /api/auth/session": activeSession,
@@ -63,9 +63,9 @@ describe("服务商注册表路由", () => {
 
     await waitFor(() => expect(history.get()).toBe("/providers"));
     expect(await screen.findByText("Anthropic")).toBeTruthy();
-    expect(screen.getByText("未注册的服务商名称")).toBeTruthy();
+    expect(screen.getByText("未注册的提供商名称")).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: "服务商管理" }).getAttribute("href")
+      screen.getByRole("link", { name: "提供商管理" }).getAttribute("href")
     ).toBe("/providers");
   });
 });
