@@ -2,9 +2,9 @@
 // "SubscriptionCard model button" 10 + "ModelListDialog" 8).
 //
 // Deviations from the old stack:
-//  - The card takes the provider catalog as a prop (the server-driven registry,
-//    ADR-0006) instead of importing lib/types defaultProviders, so each test
-//    supplies the providers it needs.
+//  - The card takes the provider catalog as a prop (the server-driven provider
+//    catalogue, ADR-0020) instead of importing lib/types defaultProviders, so
+//    each test supplies the providers it needs.
 //  - No toast library exists yet (#40 page shell); the dialog's inline error
 //    state is asserted instead.
 //  - React's fireEvent.change/fireEvent.keyDown map onto Solid's onInput/onKeyDown

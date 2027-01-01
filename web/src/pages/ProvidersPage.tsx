@@ -1,5 +1,5 @@
-// ProvidersPage: provider management (#52) on top of the read-only registry
-// browser (#43). Identity, capability badges, plans and the unregistered-name
+// ProvidersPage: provider management (#52, #54) over the provider directory
+// (#43). Identity, capability badges, plans and the unregistered-name
 // section come from /api/providers?includeDeleted=1 and
 // /api/providers/unregistered; management mutations go to the #52 endpoints.
 
@@ -1306,9 +1306,7 @@ export const ProvidersPage: Component = () => {
               when={unregistered().length > 0}
               fallback={
                 <div class="unregistered-card">
-                  <p class="unregistered-empty">
-                    暂无使用中的自定义提供商名称。
-                  </p>
+                  <p class="unregistered-empty">暂无未注册的提供商名称。</p>
                 </div>
               }
             >

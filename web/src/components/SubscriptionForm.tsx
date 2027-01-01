@@ -380,14 +380,14 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
 
             <Show when={showCustomProvider()}>
               <label for="providerCustom">
-                <span>自定义提供商名称 *</span>
+                <span>未注册的提供商名称 *</span>
                 <input
                   id="providerCustom"
                   value={formData().providerCustom ?? ""}
                   onInput={(event) =>
                     patch({ providerCustom: event.currentTarget.value })
                   }
-                  placeholder="输入自定义提供商名称"
+                  placeholder="输入未注册的提供商名称"
                 />
               </label>
             </Show>

@@ -1,5 +1,5 @@
-// Page-level coverage for provider management (#52) on top of the read-only
-// registry view (#43): identity, capability badges, plan rows, the unregistered
+// Page-level coverage for provider management (#52) over the provider
+// directory view (#43): identity, capability badges, plan rows, the unregistered
 // provider section, create/edit/disable/enable/delete/restore and the
 // referenced-provider refusal that lists subscription and tool names.
 
@@ -178,7 +178,7 @@ describe("ProvidersPage", () => {
     render(() => <ProvidersPage />);
 
     await waitFor(() =>
-      expect(screen.getByText("暂无使用中的自定义提供商名称。")).toBeTruthy()
+      expect(screen.getByText("暂无未注册的提供商名称。")).toBeTruthy()
     );
   });
 

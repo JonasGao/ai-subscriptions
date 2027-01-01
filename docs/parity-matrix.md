@@ -495,7 +495,7 @@ auto-query on mount（9）、quota query cooldown（5）、balance display（4�
   `server/internal/httpapi/balance_test.go` 的守卫/回写/四家端到端用例补锁。
 - **usage 路由框架**：本票接上 provider 分发与旧响应形状（usage 字段内联 + 脱敏 subscription 回显、
   `Cache-Control: no-store`）；`usage-route`（2 例校准回写）仍归 #29/#34，自动用尽联动归 #29。
-- **前端**：卡片从 props 接收服务端注册表（ADR-0006）而非旧栈的模块级 `defaultProviders`，因此测试
+- **前端**：卡片从 props 接收服务端提供商目录（ADR-0020）而非旧栈的模块级 `defaultProviders`，因此测试
   按需传入 provider 目录；旧「rerender 强制重算」在 Solid 中改为信号驱动，「60 秒后」用假时钟推进。
   无 toast 库（#40 页面壳），模型列表失败改为对话框内联错误态（旧用例只断言「查询失败」文案）。
 - **列表回写延后**：Solid `<For>` 按对象身份 keyed，把 usage 回显/余额回写替换进列表会让该卡片重建并
@@ -523,7 +523,7 @@ auto-query on mount（9）、quota query cooldown（5）、balance display（4�
 
 覆盖：用量百分比渲染（`toFixed(1)`，如 "50.0%"）、100% 触发 toggle、<100% 不触发、禁用计划不触发、已用尽计划不触发、多窗口同时用尽、一次性订阅不触发（余额查询）、limit≤0 不触发、多窗口顺序触发（await 每个）、无匹配计划类型跳过。
 
-偏差：Solid 信号替代 React 状态；toggle 回调通过 card props 透传（与旧栈同一接缝）；provider 目录作为 props 传入（服务端注册表 ADR-0006）。百分比与进度条已由终审补齐（见「utils.test.ts 其余 17 例终审对账」），恢复旧栈的 `toFixed(1)` 与 70/90 分级。
+偏差：Solid 信号替代 React 状态；toggle 回调通过 card props 透传（与旧栈同一接缝）；provider 目录作为 props 传入（服务端提供商目录 ADR-0020）。百分比与进度条已由终审补齐（见「utils.test.ts 其余 17 例终审对账」），恢复旧栈的 `toFixed(1)` 与 70/90 分级。
 
 ### 已闭合文件的用例级对账（#31）
 

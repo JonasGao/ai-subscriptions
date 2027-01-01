@@ -4,8 +4,8 @@
 // Plus #28's own card-level guards.
 //
 // Deviations from the old stack:
-//  - The provider catalog arrives as a prop (server-driven registry, ADR-0006)
-//    instead of importing lib/types defaultProviders.
+//  - The provider catalog arrives as a prop (server-driven provider catalogue,
+//    ADR-0020) instead of importing lib/types defaultProviders.
 //  - React's rerender -> Solid: props are reactive, so "force a re-render" is a
 //    signal change on the props object rather than a component remount.
 //  - Time is driven by a fake clock for the 60s cooldown instead of Date.now
