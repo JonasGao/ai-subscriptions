@@ -78,7 +78,7 @@ func TestResolveScriptAdapterReceivesSubscriptionIdentity(t *testing.T) {
 	}
 
 	// A missing subscription identity falls back to provider id and planID.
-	resolver.Resolve(provider, "pro", CapabilityUsage)
+	resolver.Resolve(provider, "pro", CapabilityUsage, ScriptSubscription{})
 	if fake.gotSubscription.Provider != "relay" || fake.gotSubscription.PlanID != "pro" {
 		t.Errorf("fallback subscription = %+v, want provider relay plan pro", fake.gotSubscription)
 	}

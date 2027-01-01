@@ -41,31 +41,40 @@ type PlanCapabilities struct {
 	Models  *CapabilityDeclaration `json:"models,omitempty"`
 }
 
-func (c *PlanCapabilities) forKind(kind CapabilityKind) *CapabilityDeclaration {
-	if c == nil {
-		return nil
-	}
+func capabilityPointer(kind CapabilityKind, usage, balance, models *CapabilityDeclaration) *CapabilityDeclaration {
 	switch kind {
 	case CapabilityUsage:
-		return c.Usage
+		return usage
 	case CapabilityBalance:
-		return c.Balance
+		return balance
 	case CapabilityModels:
-		return c.Models
+		return models
 	}
 	return nil
 }
 
-func (c Capabilities) forKind(kind CapabilityKind) CapabilityDeclaration {
-	switch kind {
-	case CapabilityUsage:
-		return c.Usage
-	case CapabilityBalance:
-		return c.Balance
-	case CapabilityModels:
-		return c.Models
+func (c *PlanCapabilities) forKind(kind CapabilityKind) *CapabilityDeclaration {
+	if c == nil {
+		return nil
 	}
-	return CapabilityDeclaration{}
+	return capabilityPointer(kind, c.Usage, c.Balance, c.Models)
+}
+
+// Declaration returns a pointer to the provider capability declaration for
+// kind, or nil for an unknown kind.
+func (c *Capabilities) Declaration(kind CapabilityKind) *CapabilityDeclaration {
+	if c == nil {
+		return nil
+	}
+	return capabilityPointer(kind, &c.Usage, &c.Balance, &c.Models)
+}
+
+func (c Capabilities) forKind(kind CapabilityKind) CapabilityDeclaration {
+	declaration := c.Declaration(kind)
+	if declaration == nil {
+		return CapabilityDeclaration{}
+	}
+	return *declaration
 }
 
 // EffectiveCapability returns the declaration that applies to a provider and

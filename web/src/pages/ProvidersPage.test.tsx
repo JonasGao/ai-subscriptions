@@ -807,6 +807,99 @@ describe("ProvidersPage", () => {
     expect(putBody!.scriptMemoryMiB).toBe(48);
   });
 
+  it("dry-runs an unsaved script from the create dialog", async () => {
+    const scriptText =
+      "(http, kind, subscription, provider) => ({ weekly: null })";
+    let dryRunBody: Record<string, unknown> | null = null;
+    stubFetch({
+      ...routes([makeProvider()]),
+      "POST /api/providers/script/dry-run": (init) => {
+        dryRunBody = JSON.parse(String(init?.body));
+        return {
+          body: {
+            result: {
+              provider: "my-relay",
+              fiveHour: {
+                limit: "10",
+                used: "2",
+                remaining: "8",
+                resetTime: null,
+              },
+              weekly: null,
+              monthly: null,
+            },
+            error: null,
+            logs: ["保存前试运行"],
+          },
+        };
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "新建提供商" }));
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.input(within(dialog).getByLabelText("ID *"), {
+      target: { value: "my-relay" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("名称 *"), {
+      target: { value: "我的中转" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("网站"), {
+      target: { value: "https://relay.example.com" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("脚本"), {
+      target: { value: scriptText },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加配置项" }));
+    fireEvent.input(within(dialog).getByLabelText("配置键"), {
+      target: { value: "baseUrl" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("配置值"), {
+      target: { value: "https://api.example.com" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("脚本超时（秒）"), {
+      target: { value: "15" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("脚本内存上限（MiB）"), {
+      target: { value: "48" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "添加凭据字段" })
+    );
+    fireEvent.input(within(dialog).getByLabelText("字段键"), {
+      target: { value: "token" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("字段标签"), {
+      target: { value: "Token" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("字段类型"), {
+      target: { value: "password" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("试运行凭据 Token"), {
+      target: { value: "temp-token" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByText(/保存前试运行/)).toBeTruthy()
+    );
+    expect(within(dialog).getByText(/"remaining": "8"/)).toBeTruthy();
+    expect(dryRunBody).toEqual({
+      kind: "usage",
+      credentials: { token: "temp-token" },
+      script: scriptText,
+      config: { baseUrl: "https://api.example.com" },
+      scriptTimeoutSeconds: 15,
+      scriptMemoryMiB: 48,
+      provider: {
+        id: "my-relay",
+        name: "我的中转",
+        website: "https://relay.example.com",
+      },
+    });
+  });
+
   it("dry-runs the script with temporary credentials and shows result and logs", async () => {
     const relayScript =
       "(http, kind, subscription, provider) => ({ weekly: null })";

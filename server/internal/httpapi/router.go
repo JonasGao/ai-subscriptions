@@ -97,6 +97,7 @@ func New(opts Options) http.Handler {
 			api.Delete("/providers/{id}", handleDeleteProvider(opts))
 			api.Post("/providers/{id}/restore", handleRestoreProvider(opts))
 		}
+		api.Post("/providers/script/dry-run", handleProviderScriptDryRunWithoutProvider(opts))
 		api.Post("/providers/{id}/script/dry-run", handleProviderScriptDryRun(opts))
 		api.Post("/test-connection", handleTestConnection(opts))
 		if opts.Data != nil {

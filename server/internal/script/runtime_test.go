@@ -393,6 +393,35 @@ func TestRunMemoryLimitKillsChild(t *testing.T) {
 	}
 }
 
+func TestRunDefaultMemoryLimitKillsChild(t *testing.T) {
+	// Bounded script: 192 * 1 MiB is about 3x the default 64 MiB limit and then
+	// returns normally, so a broken default limit fails the test without
+	// exhausting host memory.
+	script := `(http, kind, subscription, provider) => {
+		const chunks = [];
+		for (let i = 0; i < 192; i++) {
+			const buf = new Uint8Array(1024 * 1024);
+			buf.fill(1);
+			chunks.push(buf);
+		}
+		return { fiveHour: { limit: String(chunks.length), used: "0", remaining: "0", resetTime: null }, weekly: null, monthly: null };
+	}`
+	req := staticUsageRequest(script)
+	req.Timeout = 30 * time.Second
+	req.MemoryMiB = 0 // default 64 MiB
+	_, err := New().Run(context.Background(), req)
+	if err == nil {
+		t.Fatal("Run succeeded, want memory limit error")
+	}
+	var memoryErr *MemoryLimitError
+	if !errors.As(err, &memoryErr) {
+		t.Fatalf("error = %T %v, want *MemoryLimitError", err, err)
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "memory") {
+		t.Errorf("error = %q, want memory message", err)
+	}
+}
+
 func TestRunConcurrencyLimitQueues(t *testing.T) {
 	var mu sync.Mutex
 	active, maxActive, total := 0, 0, 0

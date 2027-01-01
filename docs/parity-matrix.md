@@ -100,13 +100,18 @@ Go + SolidJS 重写（ADR-0018）的行为规范对账表：旧栈 **582 个用�
 
 `enrichment.test.ts` → `server/internal/providers/enrichment_test.go`：
 
-| 旧 describe                  | 例数 | Go 测试                         |
-| ---------------------------- | ---: | ------------------------------- |
-| supportsUsageQuery           |    5 | `TestSupportsUsageQuery`        |
-| supportsBalanceQuery         |    4 | `TestSupportsBalanceQuery`      |
-| supportsModelsQuery          |    6 | `TestSupportsModelsQuery`       |
-| enrichProviders              |    4 | `TestEnrichProviders`           |
-| getUnregisteredProviderNames |    4 | `TestUnregisteredProviderNames` |
+| 旧 describe                  | 旧例数 | 当前 Go 子用例 | Go 测试                         |
+| ---------------------------- | -----: | -------------: | ------------------------------- |
+| supportsUsageQuery           |      5 |              7 | `TestSupportsUsageQuery`        |
+| supportsBalanceQuery         |      4 |              4 | `TestSupportsBalanceQuery`      |
+| supportsModelsQuery          |      6 |              9 | `TestSupportsModelsQuery`       |
+| enrichProviders              |      4 |              4 | `TestEnrichProviders`           |
+| getUnregisteredProviderNames |      4 |              4 | `TestUnregisteredProviderNames` |
+
+偏差（#53 按 ADR-0020 重新定基线）：能力标记改由提供商声明的查询适配器和订阅方案覆盖推导，
+不再按旧的 handler 注册表或 `modelsApiUrl` 存在与否推断；原用例名随之改写，额外子用例覆盖未注册适配器、
+脚本适配器，以及声明驱动的模型能力（含 `modelsApiUrl` 单独不够、缺少 URL 时声明的模型能力为 false）。
+`supportsModelsQuery` 的行为因此与旧用例不同，原「只在注册表里就为 true」的断言已由新规则取代。
 
 ### #24 认证闭环：无旧栈对应用例，行为由新用例锁定
 

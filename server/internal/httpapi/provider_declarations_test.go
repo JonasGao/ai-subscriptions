@@ -124,11 +124,16 @@ func TestUpdateProviderDeclarationsAndReadOnlyBuiltin(t *testing.T) {
 		t.Errorf("credentialFields = %#v", provider["credentialFields"])
 	}
 
-	// Built-in declaration fields are read-only.
+	// Built-in declaration fields are read-only, including the script adapter,
+	// its config and script limits (defined by the built-in implementation).
 	for _, body := range []string{
 		`{"credentialFields":[{"key":"apiKey","label":"Key","type":"text"}]}`,
 		`{"capabilities":{"usage":{"supported":false}}}`,
 		`{"modelsApiUrl":"https://evil.example.com/models"}`,
+		`{"script":"() => ({})"}`,
+		`{"config":{"baseUrl":"https://evil.example.com"}}`,
+		`{"scriptTimeoutSeconds":10}`,
+		`{"scriptMemoryMiB":32}`,
 	} {
 		rec := request(t, srv, http.MethodPut, "/api/providers/openai", body, session)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Built-in provider declarations are read-only") {

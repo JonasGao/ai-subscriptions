@@ -9,6 +9,11 @@ import {
 } from "solid-js";
 import { createDialogFocus } from "../lib/dialogFocus";
 import {
+  createProviderSelectRef,
+  defaultProviderID,
+  selectProviderOptions,
+} from "../lib/providerSelect";
+import {
   resolveCapability,
   resolveSubscriptionTypes,
 } from "../subscriptions/capabilities";
@@ -86,36 +91,20 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
   const providers = createMemo<Provider[]>(() => props.providers);
   // Disabled providers are hidden from new subscriptions; when editing, the
   // subscription's current provider stays selectable even if it was disabled.
-  const selectableProviders = createMemo<Provider[]>(() => {
-    const editing = props.subscription !== undefined;
-    return providers().filter(
-      (provider) =>
-        provider.enabled !== false ||
-        (editing && provider.id === formData().provider)
-    );
-  });
-  const defaultProvider = () => {
-    const other = providers().find((provider) => provider.id === "other");
-    if (!other || other.enabled !== false) return "other";
-    return (
-      providers().find((provider) => provider.enabled !== false)?.id ?? "other"
-    );
-  };
+  const selectableProviders = createMemo<Provider[]>(() =>
+    selectProviderOptions(
+      providers(),
+      formData().provider,
+      props.subscription !== undefined
+    )
+  );
+  const defaultProvider = () => defaultProviderID(providers());
   // Keep the select's DOM value in sync when provider options update, so an
   // edited subscription's disabled provider stays selected.
-  let providerSelect: HTMLSelectElement | undefined;
-  createEffect(() => {
-    const current = formData().provider;
-    selectableProviders();
-    if (
-      providerSelect &&
-      Array.from(providerSelect.options).some(
-        (option) => option.value === current
-      )
-    ) {
-      providerSelect.value = current;
-    }
-  });
+  const providerSelectRef = createProviderSelectRef(
+    () => formData().provider,
+    selectableProviders
+  );
   const providerConfig = createMemo(() =>
     providers().find((provider) => provider.id === formData().provider)
   );
@@ -358,7 +347,7 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
               <span>提供商 *</span>
               <select
                 id="provider"
-                ref={providerSelect}
+                ref={providerSelectRef}
                 value={formData().provider}
                 onChange={(event) =>
                   patch({

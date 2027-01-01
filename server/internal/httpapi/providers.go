@@ -108,19 +108,40 @@ func handleCreateProvider(opts Options) http.HandlerFunc {
 		name, _ := body["name"].(string)
 		description, _ := body["description"].(string)
 		website, _ := body["website"].(string)
+		fields, status, message := decodeProviderFields(body)
+		if status != 0 {
+			writeError(w, status, message)
+			return
+		}
 		input := store.ProviderInput{
 			ID:          id,
 			Name:        name,
 			Description: description,
 			Website:     website,
 		}
-		if status, message := decodeProviderDeclarations(body, &input.SubscriptionTypes, &input.CredentialFields, &input.Capabilities, &input.ModelsAPIURL); status != 0 {
-			writeError(w, status, message)
-			return
+		if fields.SubscriptionTypes != nil {
+			input.SubscriptionTypes = *fields.SubscriptionTypes
 		}
-		if status, message := decodeProviderScriptCreate(body, &input); status != 0 {
-			writeError(w, status, message)
-			return
+		if fields.CredentialFields != nil {
+			input.CredentialFields = *fields.CredentialFields
+		}
+		if fields.Capabilities != nil {
+			input.Capabilities = fields.Capabilities
+		}
+		if fields.ModelsAPIURL != nil {
+			input.ModelsAPIURL = *fields.ModelsAPIURL
+		}
+		if fields.Script != nil {
+			input.Script = *fields.Script
+		}
+		if fields.Config != nil {
+			input.Config = *fields.Config
+		}
+		if fields.ScriptTimeoutSeconds != nil {
+			input.ScriptTimeoutSeconds = *fields.ScriptTimeoutSeconds
+		}
+		if fields.ScriptMemoryMiB != nil {
+			input.ScriptMemoryMiB = *fields.ScriptMemoryMiB
 		}
 		provider, err := opts.ProviderAdmin.CreateProvider(input)
 		if err != nil {
@@ -181,14 +202,19 @@ func handleUpdateProvider(opts Options) http.HandlerFunc {
 			}
 			updates.Enabled = &enabled
 		}
-		if status, message := decodeProviderUpdateDeclarations(body, &updates); status != 0 {
+		fields, status, message := decodeProviderFields(body)
+		if status != 0 {
 			writeError(w, status, message)
 			return
 		}
-		if status, message := decodeProviderScriptUpdate(body, &updates); status != 0 {
-			writeError(w, status, message)
-			return
-		}
+		updates.SubscriptionTypes = fields.SubscriptionTypes
+		updates.CredentialFields = fields.CredentialFields
+		updates.Capabilities = fields.Capabilities
+		updates.ModelsAPIURL = fields.ModelsAPIURL
+		updates.Script = fields.Script
+		updates.Config = fields.Config
+		updates.ScriptTimeoutSeconds = fields.ScriptTimeoutSeconds
+		updates.ScriptMemoryMiB = fields.ScriptMemoryMiB
 		provider, err := opts.ProviderAdmin.UpdateProvider(pathID, updates)
 		if err != nil {
 			writeProviderError(w, err, "Failed to update provider")
@@ -224,141 +250,80 @@ func handleRestoreProvider(opts Options) http.HandlerFunc {
 	}
 }
 
-// decodeProviderDeclarations decodes the #53 declaration fields shared by the
-// create body: subscriptionTypes, credentialFields, capabilities and the
-// custom OpenAI-compatible modelsApiUrl.
-func decodeProviderDeclarations(
-	body map[string]any,
-	subscriptionTypes *[]string,
-	credentialFields *[]providers.CredentialField,
-	capabilities **providers.Capabilities,
-	modelsAPIURL *string,
-) (int, string) {
+// providerFormFields carries the declaration and script fields shared by the
+// provider create and update bodies.
+type providerFormFields struct {
+	SubscriptionTypes    *[]string
+	CredentialFields     *[]providers.CredentialField
+	Capabilities         *providers.Capabilities
+	ModelsAPIURL         *string
+	Script               *string
+	Config               *map[string]string
+	ScriptTimeoutSeconds *int
+	ScriptMemoryMiB      *int
+}
+
+// decodeProviderFields decodes the shared provider fields from a create or
+// update body into their target slots; only fields present in the body are set.
+func decodeProviderFields(body map[string]any) (providerFormFields, int, string) {
+	var fields providerFormFields
 	if raw, present := body["subscriptionTypes"]; present {
 		var types []string
 		if err := remarshal(raw, &types); err != nil {
-			return http.StatusBadRequest, "Provider subscriptionTypes must be an array of strings"
+			return providerFormFields{}, http.StatusBadRequest, "Provider subscriptionTypes must be an array of strings"
 		}
-		*subscriptionTypes = types
+		fields.SubscriptionTypes = &types
 	}
 	if raw, present := body["credentialFields"]; present {
-		var fields []providers.CredentialField
-		if err := remarshal(raw, &fields); err != nil {
-			return http.StatusBadRequest, "Invalid provider credentialFields"
+		var credentialFields []providers.CredentialField
+		if err := remarshal(raw, &credentialFields); err != nil {
+			return providerFormFields{}, http.StatusBadRequest, "Invalid provider credentialFields"
 		}
-		*credentialFields = fields
+		fields.CredentialFields = &credentialFields
 	}
 	if raw, present := body["capabilities"]; present {
-		var caps providers.Capabilities
-		if err := remarshal(raw, &caps); err != nil {
-			return http.StatusBadRequest, "Invalid provider capabilities"
+		var capabilities providers.Capabilities
+		if err := remarshal(raw, &capabilities); err != nil {
+			return providerFormFields{}, http.StatusBadRequest, "Invalid provider capabilities"
 		}
-		*capabilities = &caps
+		fields.Capabilities = &capabilities
 	}
 	if raw, present := body["modelsApiUrl"]; present {
 		value, ok := raw.(string)
 		if !ok {
-			return http.StatusBadRequest, "Provider modelsApiUrl must be a string"
+			return providerFormFields{}, http.StatusBadRequest, "Provider modelsApiUrl must be a string"
 		}
-		*modelsAPIURL = value
+		fields.ModelsAPIURL = &value
 	}
-	return 0, ""
-}
-
-func decodeProviderUpdateDeclarations(body map[string]any, updates *store.ProviderUpdates) (int, string) {
-	if raw, present := body["subscriptionTypes"]; present {
-		var types []string
-		if err := remarshal(raw, &types); err != nil {
-			return http.StatusBadRequest, "Provider subscriptionTypes must be an array of strings"
-		}
-		updates.SubscriptionTypes = &types
-	}
-	if raw, present := body["credentialFields"]; present {
-		var fields []providers.CredentialField
-		if err := remarshal(raw, &fields); err != nil {
-			return http.StatusBadRequest, "Invalid provider credentialFields"
-		}
-		updates.CredentialFields = &fields
-	}
-	if raw, present := body["capabilities"]; present {
-		var caps providers.Capabilities
-		if err := remarshal(raw, &caps); err != nil {
-			return http.StatusBadRequest, "Invalid provider capabilities"
-		}
-		updates.Capabilities = &caps
-	}
-	if raw, present := body["modelsApiUrl"]; present {
-		value, ok := raw.(string)
-		if !ok {
-			return http.StatusBadRequest, "Provider modelsApiUrl must be a string"
-		}
-		updates.ModelsAPIURL = &value
-	}
-	return 0, ""
-}
-
-func decodeProviderScriptCreate(body map[string]any, input *store.ProviderInput) (int, string) {
 	if raw, present := body["script"]; present {
 		text, ok := raw.(string)
 		if !ok {
-			return http.StatusBadRequest, "Provider script must be a string"
+			return providerFormFields{}, http.StatusBadRequest, "Provider script must be a string"
 		}
-		input.Script = text
+		fields.Script = &text
 	}
 	if raw, present := body["config"]; present {
 		var config map[string]string
 		if err := remarshal(raw, &config); err != nil {
-			return http.StatusBadRequest, "Provider config must be an object mapping strings to strings"
+			return providerFormFields{}, http.StatusBadRequest, "Provider config must be an object mapping strings to strings"
 		}
-		input.Config = config
+		fields.Config = &config
 	}
 	if raw, present := body["scriptTimeoutSeconds"]; present {
 		value, ok := decodeInteger(raw)
 		if !ok {
-			return http.StatusBadRequest, "Provider scriptTimeoutSeconds must be an integer"
+			return providerFormFields{}, http.StatusBadRequest, "Provider scriptTimeoutSeconds must be an integer"
 		}
-		input.ScriptTimeoutSeconds = value
+		fields.ScriptTimeoutSeconds = &value
 	}
 	if raw, present := body["scriptMemoryMiB"]; present {
 		value, ok := decodeInteger(raw)
 		if !ok {
-			return http.StatusBadRequest, "Provider scriptMemoryMiB must be an integer"
+			return providerFormFields{}, http.StatusBadRequest, "Provider scriptMemoryMiB must be an integer"
 		}
-		input.ScriptMemoryMiB = value
+		fields.ScriptMemoryMiB = &value
 	}
-	return 0, ""
-}
-
-func decodeProviderScriptUpdate(body map[string]any, updates *store.ProviderUpdates) (int, string) {
-	if raw, present := body["script"]; present {
-		text, ok := raw.(string)
-		if !ok {
-			return http.StatusBadRequest, "Provider script must be a string"
-		}
-		updates.Script = &text
-	}
-	if raw, present := body["config"]; present {
-		var config map[string]string
-		if err := remarshal(raw, &config); err != nil {
-			return http.StatusBadRequest, "Provider config must be an object mapping strings to strings"
-		}
-		updates.Config = &config
-	}
-	if raw, present := body["scriptTimeoutSeconds"]; present {
-		value, ok := decodeInteger(raw)
-		if !ok {
-			return http.StatusBadRequest, "Provider scriptTimeoutSeconds must be an integer"
-		}
-		updates.ScriptTimeoutSeconds = &value
-	}
-	if raw, present := body["scriptMemoryMiB"]; present {
-		value, ok := decodeInteger(raw)
-		if !ok {
-			return http.StatusBadRequest, "Provider scriptMemoryMiB must be an integer"
-		}
-		updates.ScriptMemoryMiB = &value
-	}
-	return 0, ""
+	return fields, 0, ""
 }
 
 func decodeInteger(raw any) (int, bool) {
@@ -442,6 +407,20 @@ type scriptDryRunResponse struct {
 	Logs   []string `json:"logs"`
 }
 
+// scriptDryRunInput is the resolved input shared by both dry-run endpoints.
+type scriptDryRunInput struct {
+	providerID      string
+	providerName    string
+	providerWebsite string
+	kind            string
+	credentials     map[string]string
+	planID          string
+	script          string
+	config          map[string]string
+	timeoutSeconds  int
+	memoryMiB       int
+}
+
 // handleProviderScriptDryRun serves POST /api/providers/{id}/script/dry-run
 // (#54). It runs the provider's script (or the editor's unsaved script/config
 // override) with temporary credentials and returns the result, error and
@@ -459,12 +438,7 @@ func handleProviderScriptDryRun(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "Invalid JSON in request body")
 			return
 		}
-		kind, _ := body["kind"].(string)
-		if kind != "usage" && kind != "balance" {
-			writeError(w, http.StatusBadRequest, `Script kind must be "usage" or "balance"`)
-			return
-		}
-		credentials, status, message := decodeDryRunCredentials(body)
+		kind, credentials, status, message := decodeDryRunRequestCommon(body)
 		if status != 0 {
 			writeError(w, status, message)
 			return
@@ -485,66 +459,240 @@ func handleProviderScriptDryRun(opts Options) http.HandlerFunc {
 		}
 		config := provider.Config
 		if raw, present := body["config"]; present {
-			var override map[string]string
-			if err := remarshal(raw, &override); err != nil {
-				writeError(w, http.StatusBadRequest, "Provider config must be an object mapping strings to strings")
+			override, status, message := decodeDryRunConfig(raw)
+			if status != 0 {
+				writeError(w, status, message)
 				return
 			}
 			config = override
 		}
-		planID := ""
-		if raw, present := body["planId"]; present {
+		planID, status, message := decodeDryRunPlanID(body)
+		if status != 0 {
+			writeError(w, status, message)
+			return
+		}
+		executeScriptDryRun(w, r, opts, scriptDryRunInput{
+			providerID:      provider.ID,
+			providerName:    provider.Name,
+			providerWebsite: provider.Website,
+			kind:            kind,
+			credentials:     credentials,
+			planID:          planID,
+			script:          scriptSource,
+			config:          config,
+			timeoutSeconds:  provider.EffectiveScriptTimeoutSeconds(),
+			memoryMiB:       provider.EffectiveScriptMemoryMiB(),
+		})
+	}
+}
+
+// handleProviderScriptDryRunWithoutProvider serves
+// POST /api/providers/script/dry-run: it runs an unsaved provider's script
+// with the provider config and limits from the editor, validating them exactly
+// like a provider save. Nothing is persisted and temporary credentials are
+// never stored.
+func handleProviderScriptDryRunWithoutProvider(opts Options) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, err := decodeObjectBody(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid JSON in request body")
+			return
+		}
+		kind, credentials, status, message := decodeDryRunRequestCommon(body)
+		if status != 0 {
+			writeError(w, status, message)
+			return
+		}
+		scriptSource := ""
+		if raw, present := body["script"]; present {
 			text, ok := raw.(string)
 			if !ok {
-				writeError(w, http.StatusBadRequest, "Provider planId must be a string")
+				writeError(w, http.StatusBadRequest, "Provider script must be a string")
 				return
 			}
-			planID = text
+			scriptSource = text
 		}
-		if config == nil {
-			config = map[string]string{}
+		var config map[string]string
+		if raw, present := body["config"]; present {
+			override, status, message := decodeDryRunConfig(raw)
+			if status != 0 {
+				writeError(w, status, message)
+				return
+			}
+			config = override
 		}
-		subscriptionType := "recurring"
-		if kind == "balance" {
-			subscriptionType = "one-time"
+		timeoutSeconds := 0
+		if raw, present := body["scriptTimeoutSeconds"]; present {
+			value, ok := decodeInteger(raw)
+			if !ok {
+				writeError(w, http.StatusBadRequest, "Provider scriptTimeoutSeconds must be an integer")
+				return
+			}
+			timeoutSeconds = value
 		}
-		runtime := opts.Script
-		if runtime == nil {
-			runtime = script.New()
+		memoryMiB := 0
+		if raw, present := body["scriptMemoryMiB"]; present {
+			value, ok := decodeInteger(raw)
+			if !ok {
+				writeError(w, http.StatusBadRequest, "Provider scriptMemoryMiB must be an integer")
+				return
+			}
+			memoryMiB = value
 		}
-		result, runErr := runtime.Run(r.Context(), script.RunRequest{
-			Script: scriptSource,
-			Kind:   kind,
-			Subscription: script.SubscriptionInput{
-				Provider:         provider.ID,
-				SubscriptionType: subscriptionType,
-				PlanID:           planID,
-				Credentials:      credentials,
-			},
-			Provider: script.ProviderInput{
-				ID:      provider.ID,
-				Name:    provider.Name,
-				Website: provider.Website,
-				Config:  config,
-			},
-			Timeout:   time.Duration(provider.EffectiveScriptTimeoutSeconds()) * time.Second,
-			MemoryMiB: provider.EffectiveScriptMemoryMiB(),
+		planID, status, message := decodeDryRunPlanID(body)
+		if status != 0 {
+			writeError(w, status, message)
+			return
+		}
+		identity, status, message := decodeDryRunProviderIdentity(body)
+		if status != 0 {
+			writeError(w, status, message)
+			return
+		}
+		settings, err := store.NormalizeProviderScriptSettings(store.ProviderScriptSettings{
+			Script:               scriptSource,
+			Config:               config,
+			ScriptTimeoutSeconds: timeoutSeconds,
+			ScriptMemoryMiB:      memoryMiB,
 		})
-		logs := result.Logs
-		if logs == nil {
-			logs = []string{}
+		if err != nil {
+			writeProviderError(w, err, "Invalid script dry-run request")
+			return
 		}
-		response := scriptDryRunResponse{Logs: logs}
-		if runErr != nil {
-			message := runErr.Error()
-			response.Error = &message
-		} else if kind == "usage" {
-			response.Result = result.Usage
-		} else {
-			response.Result = result.Balance
+		limits := providers.Provider{
+			ScriptTimeoutSeconds: settings.ScriptTimeoutSeconds,
+			ScriptMemoryMiB:      settings.ScriptMemoryMiB,
 		}
-		writeNoStoreJSON(w, http.StatusOK, response)
+		executeScriptDryRun(w, r, opts, scriptDryRunInput{
+			providerID:      identity.ID,
+			providerName:    identity.Name,
+			providerWebsite: identity.Website,
+			kind:            kind,
+			credentials:     credentials,
+			planID:          planID,
+			script:          settings.Script,
+			config:          settings.Config,
+			timeoutSeconds:  limits.EffectiveScriptTimeoutSeconds(),
+			memoryMiB:       limits.EffectiveScriptMemoryMiB(),
+		})
 	}
+}
+
+func executeScriptDryRun(w http.ResponseWriter, r *http.Request, opts Options, input scriptDryRunInput) {
+	if input.config == nil {
+		input.config = map[string]string{}
+	}
+	subscriptionType := "recurring"
+	if input.kind == "balance" {
+		subscriptionType = "one-time"
+	}
+	runtime := opts.Script
+	if runtime == nil {
+		runtime = script.New()
+	}
+	result, runErr := runtime.Run(r.Context(), script.RunRequest{
+		Script: input.script,
+		Kind:   input.kind,
+		Subscription: script.SubscriptionInput{
+			Provider:         input.providerID,
+			SubscriptionType: subscriptionType,
+			PlanID:           input.planID,
+			Credentials:      input.credentials,
+		},
+		Provider: script.ProviderInput{
+			ID:      input.providerID,
+			Name:    input.providerName,
+			Website: input.providerWebsite,
+			Config:  input.config,
+		},
+		Timeout:   time.Duration(input.timeoutSeconds) * time.Second,
+		MemoryMiB: input.memoryMiB,
+	})
+	logs := result.Logs
+	if logs == nil {
+		logs = []string{}
+	}
+	response := scriptDryRunResponse{Logs: logs}
+	if runErr != nil {
+		message := runErr.Error()
+		response.Error = &message
+	} else if input.kind == "usage" {
+		response.Result = result.Usage
+	} else {
+		response.Result = result.Balance
+	}
+	writeNoStoreJSON(w, http.StatusOK, response)
+}
+
+func decodeDryRunRequestCommon(body map[string]any) (string, map[string]string, int, string) {
+	kind, _ := body["kind"].(string)
+	if kind != "usage" && kind != "balance" {
+		return "", nil, http.StatusBadRequest, `Script kind must be "usage" or "balance"`
+	}
+	credentials, status, message := decodeDryRunCredentials(body)
+	if status != 0 {
+		return "", nil, status, message
+	}
+	return kind, credentials, 0, ""
+}
+
+func decodeDryRunConfig(raw any) (map[string]string, int, string) {
+	var config map[string]string
+	if err := remarshal(raw, &config); err != nil {
+		return nil, http.StatusBadRequest, "Provider config must be an object mapping strings to strings"
+	}
+	return config, 0, ""
+}
+
+func decodeDryRunPlanID(body map[string]any) (string, int, string) {
+	raw, present := body["planId"]
+	if !present {
+		return "", 0, ""
+	}
+	text, ok := raw.(string)
+	if !ok {
+		return "", http.StatusBadRequest, "Provider planId must be a string"
+	}
+	return text, 0, ""
+}
+
+type dryRunProviderIdentity struct {
+	ID      string
+	Name    string
+	Website string
+}
+
+func decodeDryRunProviderIdentity(body map[string]any) (dryRunProviderIdentity, int, string) {
+	raw, present := body["provider"]
+	if !present || raw == nil {
+		return dryRunProviderIdentity{}, 0, ""
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return dryRunProviderIdentity{}, http.StatusBadRequest, "Provider must be an object"
+	}
+	var identity dryRunProviderIdentity
+	fields := []struct {
+		key    string
+		target *string
+	}{
+		{"id", &identity.ID},
+		{"name", &identity.Name},
+		{"website", &identity.Website},
+	}
+	for _, field := range fields {
+		value, present := values[field.key]
+		if !present || value == nil {
+			continue
+		}
+		text, ok := value.(string)
+		if !ok {
+			return dryRunProviderIdentity{}, http.StatusBadRequest,
+				fmt.Sprintf("Provider %s must be a string", field.key)
+		}
+		*field.target = text
+	}
+	return identity, 0, ""
 }
 
 func decodeDryRunCredentials(body map[string]any) (map[string]string, int, string) {

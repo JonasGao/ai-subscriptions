@@ -589,6 +589,134 @@ func TestProviderScriptDryRunRoute(t *testing.T) {
 	}
 }
 
+func TestProviderScriptDryRunWithoutSavedProvider(t *testing.T) {
+	site := newLoginSite(t)
+	srv, session, db, _ := newScriptRouter(t, nil)
+	beforeProviders, err := db.Providers()
+	if err != nil {
+		t.Fatalf("Providers: %v", err)
+	}
+	beforeSubscriptions, err := db.Subscriptions()
+	if err != nil {
+		t.Fatalf("Subscriptions: %v", err)
+	}
+
+	scriptText := `(http, kind, subscription, provider) => {
+		console.log("unsaved-log");
+		const login = http.request({
+			method: "POST",
+			url: provider.config.baseUrl + "/login",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ token: subscription.credentials.token }),
+		});
+		const cookies = login.headers["set-cookie"] || [];
+		const cookie = cookies.map((item) => item.split(";")[0]).join("; ");
+		const response = http.request({ method: "GET", url: provider.config.baseUrl + "/usage", headers: { cookie: cookie } });
+		const data = JSON.parse(response.body);
+		return {
+			fiveHour: {
+				limit: provider.id + ":" + provider.name + ":" + provider.website + ":" + subscription.credentials.token,
+				used: String(data.used),
+				remaining: String(data.limit - data.used),
+				resetTime: data.resetTime,
+			},
+			weekly: null,
+			monthly: null,
+		};
+	}`
+
+	body := map[string]any{
+		"kind":                 "usage",
+		"credentials":          map[string]string{"token": "temporary-token"},
+		"script":               scriptText,
+		"config":               map[string]string{"baseUrl": site.server.URL},
+		"scriptTimeoutSeconds": 15,
+		"scriptMemoryMiB":      48,
+		"provider": map[string]any{
+			"id":      "unsaved",
+			"name":    "未保存",
+			"website": "https://unsaved.example.com",
+		},
+	}
+	raw, _ := json.Marshal(body)
+	rec := request(t, srv, http.MethodPost, "/api/providers/script/dry-run", string(raw), session)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dry-run status = %d body = %q", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", got)
+	}
+	var response struct {
+		Result map[string]any `json:"result"`
+		Error  *string        `json:"error"`
+		Logs   []string       `json:"logs"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatalf("unmarshal dry-run: %v body=%q", err, rec.Body.String())
+	}
+	if response.Error != nil {
+		t.Fatalf("dry-run error = %v", *response.Error)
+	}
+	if response.Result["provider"] != "unsaved" {
+		t.Errorf("result provider = %v", response.Result["provider"])
+	}
+	fiveHour, _ := response.Result["fiveHour"].(map[string]any)
+	if fiveHour["limit"] != "unsaved:未保存:https://unsaved.example.com:temporary-token" || fiveHour["used"] != "25" {
+		t.Errorf("fiveHour = %#v", fiveHour)
+	}
+	if len(response.Logs) != 1 || response.Logs[0] != "unsaved-log" {
+		t.Errorf("logs = %#v", response.Logs)
+	}
+	site.mu.Lock()
+	if len(site.loginTokens) == 0 || site.loginTokens[0] != "temporary-token" {
+		t.Errorf("site login tokens = %v, want temporary credential", site.loginTokens)
+	}
+	site.mu.Unlock()
+
+	invalidCases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"invalid script syntax", `{"kind":"usage","script":"(http) => {"}`, "syntax"},
+		{"script too long", `{"kind":"usage","script":"` + strings.Repeat("a", providers.MaxScriptBytes+1) + `"}`, "exceeds"},
+		{"timeout out of bounds", `{"kind":"usage","script":"() => ({})","scriptTimeoutSeconds":301}`, "scriptTimeoutSeconds"},
+		{"memory out of bounds", `{"kind":"usage","script":"() => ({})","scriptMemoryMiB":8}`, "scriptMemoryMiB"},
+		{"invalid config", `{"kind":"usage","script":"() => ({})","config":{" ": "x"}}`, "config"},
+		{"script non-string", `{"kind":"usage","script":42}`, "script"},
+		{"config non-string", `{"kind":"usage","script":"() => ({})","config":{"baseUrl":1}}`, "config"},
+		{"invalid kind", `{"kind":"models","script":"() => ({})"}`, "kind"},
+		{"invalid credentials", `{"kind":"usage","script":"() => ({})","credentials":{"token":1}}`, "Credentials"},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := request(t, srv, http.MethodPost, "/api/providers/script/dry-run", tc.body, session)
+			if rec.Code != http.StatusBadRequest ||
+				!strings.Contains(strings.ToLower(rec.Body.String()), strings.ToLower(tc.want)) {
+				t.Errorf("status = %d body = %q, want 400 containing %q", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
+	}
+
+	afterProviders, err := db.Providers()
+	if err != nil {
+		t.Fatalf("Providers after dry-run: %v", err)
+	}
+	if len(afterProviders) != len(beforeProviders) {
+		t.Errorf("provider count = %d, want %d", len(afterProviders), len(beforeProviders))
+	}
+	if _, ok := db.ProviderByID("unsaved"); ok {
+		t.Error("provider-less dry-run persisted provider unsaved")
+	}
+	afterSubscriptions, err := db.Subscriptions()
+	if err != nil {
+		t.Fatalf("Subscriptions after dry-run: %v", err)
+	}
+	if len(afterSubscriptions) != len(beforeSubscriptions) {
+		t.Errorf("subscription count = %d, want %d", len(afterSubscriptions), len(beforeSubscriptions))
+	}
+}
+
 func TestProviderScriptConcurrencyLimitAcrossRoutes(t *testing.T) {
 	var mu sync.Mutex
 	active, maxActive, total := 0, 0, 0

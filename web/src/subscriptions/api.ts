@@ -27,20 +27,32 @@ export class ApiError extends Error {
   }
 }
 
-async function parseError(res: Response): Promise<ApiError> {
+interface ErrorBody {
+  error?: string;
+  subscriptions?: ProviderReference[];
+  tools?: ProviderReference[];
+}
+
+async function parseError(
+  res: Response
+): Promise<{ message: string; body: ErrorBody | null }> {
   let message = `请求失败（${res.status}）`;
+  let body: ErrorBody | null = null;
   try {
-    const body = (await res.json()) as { error?: string };
+    body = (await res.json()) as ErrorBody;
     if (body?.error) message = body.error;
   } catch {
     // Non-JSON error bodies keep the status-based message.
   }
-  return new ApiError(message, res.status);
+  return { message, body };
 }
 
 async function requestJSON<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
-  if (!res.ok) throw await parseError(res);
+  if (!res.ok) {
+    const { message } = await parseError(res);
+    throw new ApiError(message, res.status);
+  }
   return (await res.json()) as T;
 }
 
@@ -158,17 +170,7 @@ export async function updateProvider(
     body: JSON.stringify(updates),
   });
   if (!res.ok) {
-    let message = `请求失败（${res.status}）`;
-    let body: {
-      error?: string;
-      subscriptions?: ProviderReference[];
-    } | null = null;
-    try {
-      body = await res.json();
-      if (body?.error) message = body.error;
-    } catch {
-      // Non-JSON error bodies keep the status-based message.
-    }
+    const { message, body } = await parseError(res);
     if (body && Array.isArray(body.subscriptions)) {
       throw new ProviderSubscriptionConflictError(message, body.subscriptions);
     }
@@ -177,7 +179,7 @@ export async function updateProvider(
   return (await res.json()) as EnrichedProvider;
 }
 
-/** dryRunProviderScript runs a provider script with temporary credentials (#54). */
+/** dryRunProviderScript runs a saved provider script with temporary credentials (#54). */
 export function dryRunProviderScript(
   id: string,
   input: ScriptDryRunInput
@@ -190,6 +192,17 @@ export function dryRunProviderScript(
       body: JSON.stringify(input),
     }
   );
+}
+
+/** dryRunUnsavedProviderScript runs an unsaved script with temporary credentials (#54). */
+export function dryRunUnsavedProviderScript(
+  input: ScriptDryRunInput
+): Promise<ScriptDryRunResult> {
+  return requestJSON<ScriptDryRunResult>("/api/providers/script/dry-run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }
 
 export function restoreProvider(id: string): Promise<Provider> {
@@ -211,18 +224,7 @@ export async function deleteProvider(
     method: "DELETE",
   });
   if (!res.ok) {
-    let message = `请求失败（${res.status}）`;
-    let body: {
-      error?: string;
-      subscriptions?: ProviderReference[];
-      tools?: ProviderReference[];
-    } | null = null;
-    try {
-      body = await res.json();
-      if (body?.error) message = body.error;
-    } catch {
-      // Non-JSON error bodies keep the status-based message.
-    }
+    const { message, body } = await parseError(res);
     if (
       body &&
       (Array.isArray(body.subscriptions) || Array.isArray(body.tools))

@@ -118,19 +118,6 @@ func usageHandlerKeys() []string {
 	}
 }
 
-// HasUsageHandler reports whether key is registered in the old stack's usage
-// handler registry. The route guards key off registration (not implementation)
-// so every registered provider takes the query branch rather than being
-// reported as unsupported.
-func HasUsageHandler(key string) bool {
-	for _, registered := range usageHandlerKeys() {
-		if registered == key {
-			return true
-		}
-	}
-	return false
-}
-
 // UsageHandlers returns the implemented usage handlers, keyed by the
 // registration keys in usageHandlerKeys. An optional injected client (nil =
 // DefaultHTTPClient) is bound into every handler so route-level tests can stub
@@ -149,22 +136,6 @@ func UsageHandlers(clients ...HTTPDoer) map[string]UsageHandler {
 		"fastai":              &fastaiUsageHandler{client: client},
 		"morphapi":            &morphapiUsageHandler{client: client},
 		"proxyhub":            &proxyhubUsageHandler{client: client},
-	}
-}
-
-// balanceHandlerKeys is the registered key set of lib/providers/index.ts
-// balanceHandlers. Implementations land with the balance query ticket (#28);
-// capability flags only need the registration keys.
-func balanceHandlerKeys() map[string]struct{} {
-	return map[string]struct{}{
-		"moonshot":    {},
-		"deepseek":    {},
-		"siliconflow": {},
-		"openrouter":  {},
-		"dddai":       {},
-		"fastai":      {},
-		"morphapi":    {},
-		"proxyhub":    {},
 	}
 }
 

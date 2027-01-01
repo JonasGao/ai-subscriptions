@@ -11,6 +11,11 @@ import {
 import { defaultCategories } from "../subscriptions/types";
 import { createDialogFocus } from "../lib/dialogFocus";
 import {
+  createProviderSelectRef,
+  defaultProviderID,
+  selectProviderOptions,
+} from "../lib/providerSelect";
+import {
   allowedToolForms,
   type Tool,
   type ToolFormData,
@@ -60,35 +65,19 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
   // Disabled providers are hidden when adding a tool; editing keeps the
   // tool's current provider selectable even if it was disabled.
   const selectableProviders = () =>
-    props.providers.filter(
-      (provider) =>
-        provider.enabled !== false ||
-        (props.tool != null && provider.id === formData().provider)
+    selectProviderOptions(
+      props.providers,
+      formData().provider,
+      props.tool != null
     );
-  const defaultProvider = () => {
-    const other = props.providers.find((provider) => provider.id === "other");
-    if (!other || other.enabled !== false) return "other";
-    return (
-      props.providers.find((provider) => provider.enabled !== false)?.id ??
-      "other"
-    );
-  };
+  const defaultProvider = () => defaultProviderID(props.providers);
 
   // Keep the select's DOM value in sync when provider options arrive
   // asynchronously (the page fetches providers after the tools list).
-  let providerSelect: HTMLSelectElement | undefined;
-  createEffect(() => {
-    const current = formData().provider;
-    selectableProviders();
-    if (
-      providerSelect &&
-      Array.from(providerSelect.options).some(
-        (option) => option.value === current
-      )
-    ) {
-      providerSelect.value = current;
-    }
-  });
+  const providerSelectRef = createProviderSelectRef(
+    () => formData().provider,
+    selectableProviders
+  );
 
   createEffect(() => {
     const tool = props.tool;
@@ -196,7 +185,7 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
                 <span>提供商 *</span>
                 <select
                   id="tool-provider"
-                  ref={providerSelect}
+                  ref={providerSelectRef}
                   value={formData().provider}
                   onChange={(event) =>
                     patch({ provider: event.currentTarget.value })

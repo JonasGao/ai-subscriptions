@@ -4,13 +4,14 @@
 // /api/providers/unregistered; management mutations go to the #52 endpoints.
 
 import { createSignal, For, onMount, Show, type Component } from "solid-js";
-import { CloseIcon, DragIcon } from "../components/icons.tsx";
+import { CloseIcon } from "../components/icons.tsx";
 import { MainPageShell } from "../components/MainPageShell";
 import { createDialogFocus } from "../lib/dialogFocus";
 import {
   createProvider,
   deleteProvider,
   dryRunProviderScript,
+  dryRunUnsavedProviderScript,
   fetchProviderRegistry,
   fetchUnregisteredProviders,
   ProviderInUseError,
@@ -479,19 +480,44 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
   };
 
   const handleDryRun = async () => {
-    const providerId = editingProvider?.id;
-    if (!providerId) return;
     setDryRunRunning(true);
     setDryRunError(null);
     setDryRunResult(null);
     setDryRunLogs([]);
     try {
-      const response = await dryRunProviderScript(providerId, {
-        kind: dryRunKind(),
-        credentials: dryRunCredentials(),
-        script: formScript(),
-        config: collectConfig(),
-      });
+      let response;
+      if (editingProvider?.id) {
+        response = await dryRunProviderScript(editingProvider.id, {
+          kind: dryRunKind(),
+          credentials: dryRunCredentials(),
+          script: formScript(),
+          config: collectConfig(),
+        });
+      } else {
+        const timeoutSeconds = parseOptionalPositiveInt(formScriptTimeout());
+        if (timeoutSeconds === null) {
+          setDryRunError("脚本超时必须为正整数（秒）");
+          return;
+        }
+        const memoryMiB = parseOptionalPositiveInt(formScriptMemory());
+        if (memoryMiB === null) {
+          setDryRunError("脚本内存上限必须为正整数（MiB）");
+          return;
+        }
+        response = await dryRunUnsavedProviderScript({
+          kind: dryRunKind(),
+          credentials: dryRunCredentials(),
+          script: formScript(),
+          config: collectConfig(),
+          scriptTimeoutSeconds: timeoutSeconds ?? 0,
+          scriptMemoryMiB: memoryMiB ?? 0,
+          provider: {
+            id: formID().trim(),
+            name: formName().trim(),
+            website: formWebsite().trim(),
+          },
+        });
+      }
       setDryRunLogs(response.logs ?? []);
       if (response.error) {
         setDryRunError(response.error);
@@ -903,85 +929,81 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 </For>
               </div>
 
-              <Show when={mode === "edit" && editingProvider}>
-                <div class="form-field-wide script-dry-run">
-                  <h3>试运行</h3>
-                  <p class="form-hint">
-                    临时填写凭据试运行当前编辑器里的脚本与提供商配置；凭据不会保存。
-                  </p>
-                  <div class="script-dry-run-controls">
-                    <label for="script-dry-run-kind">
-                      <span>查询类型</span>
-                      <select
-                        id="script-dry-run-kind"
-                        aria-label="查询类型"
-                        value={dryRunKind()}
-                        onChange={(event) =>
-                          setDryRunKind(event.currentTarget.value as ScriptKind)
-                        }
-                      >
-                        <option value="usage">用量查询</option>
-                        <option value="balance">余额查询</option>
-                      </select>
-                    </label>
-                    <For
-                      each={formCredentialFields().filter(
-                        (field) => field.key.trim() !== ""
-                      )}
+              <div class="form-field-wide script-dry-run">
+                <h3>试运行</h3>
+                <p class="form-hint">
+                  临时填写凭据试运行当前编辑器里的脚本与提供商配置；凭据不会保存。
+                </p>
+                <div class="script-dry-run-controls">
+                  <label for="script-dry-run-kind">
+                    <span>查询类型</span>
+                    <select
+                      id="script-dry-run-kind"
+                      aria-label="查询类型"
+                      value={dryRunKind()}
+                      onChange={(event) =>
+                        setDryRunKind(event.currentTarget.value as ScriptKind)
+                      }
                     >
-                      {(field) => (
-                        <label for={`dry-run-credential-${field.key}`}>
-                          <span>试运行凭据 {field.label || field.key}</span>
-                          <input
-                            id={`dry-run-credential-${field.key}`}
-                            type={
-                              field.type === "password" ? "password" : "text"
-                            }
-                            value={dryRunCredentials()[field.key] ?? ""}
-                            onInput={(event) =>
-                              updateDryRunCredential(
-                                field.key,
-                                event.currentTarget.value
-                              )
-                            }
-                            autocomplete="off"
-                          />
-                        </label>
-                      )}
-                    </For>
-                  </div>
-                  <div class="script-dry-run-actions">
-                    <button
-                      type="button"
-                      class="ghost"
-                      disabled={dryRunRunning()}
-                      onClick={() => void handleDryRun()}
-                    >
-                      {dryRunRunning() ? "试运行中..." : "试运行"}
-                    </button>
-                  </div>
-                  <Show when={dryRunError()}>
-                    <p class="form-error" role="alert">
-                      {dryRunError()}
-                    </p>
-                  </Show>
-                  <Show when={dryRunResult()}>
-                    <div class="script-dry-run-result">
-                      <h4>返回结果</h4>
-                      <pre role="status">{dryRunResult()}</pre>
-                    </div>
-                  </Show>
-                  <div class="script-dry-run-logs">
-                    <h4>脚本日志</h4>
-                    <Show
-                      when={dryRunLogs().length > 0}
-                      fallback={<p class="form-hint">无脚本输出</p>}
-                    >
-                      <pre>{dryRunLogs().join("\n")}</pre>
-                    </Show>
-                  </div>
+                      <option value="usage">用量查询</option>
+                      <option value="balance">余额查询</option>
+                    </select>
+                  </label>
+                  <For
+                    each={formCredentialFields().filter(
+                      (field) => field.key.trim() !== ""
+                    )}
+                  >
+                    {(field) => (
+                      <label for={`dry-run-credential-${field.key}`}>
+                        <span>试运行凭据 {field.label || field.key}</span>
+                        <input
+                          id={`dry-run-credential-${field.key}`}
+                          type={field.type === "password" ? "password" : "text"}
+                          value={dryRunCredentials()[field.key] ?? ""}
+                          onInput={(event) =>
+                            updateDryRunCredential(
+                              field.key,
+                              event.currentTarget.value
+                            )
+                          }
+                          autocomplete="off"
+                        />
+                      </label>
+                    )}
+                  </For>
                 </div>
-              </Show>
+                <div class="script-dry-run-actions">
+                  <button
+                    type="button"
+                    class="ghost"
+                    disabled={dryRunRunning()}
+                    onClick={() => void handleDryRun()}
+                  >
+                    {dryRunRunning() ? "试运行中..." : "试运行"}
+                  </button>
+                </div>
+                <Show when={dryRunError()}>
+                  <p class="form-error" role="alert">
+                    {dryRunError()}
+                  </p>
+                </Show>
+                <Show when={dryRunResult()}>
+                  <div class="script-dry-run-result">
+                    <h4>返回结果</h4>
+                    <pre role="status">{dryRunResult()}</pre>
+                  </div>
+                </Show>
+                <div class="script-dry-run-logs">
+                  <h4>脚本日志</h4>
+                  <Show
+                    when={dryRunLogs().length > 0}
+                    fallback={<p class="form-hint">无脚本输出</p>}
+                  >
+                    <pre>{dryRunLogs().join("\n")}</pre>
+                  </Show>
+                </div>
+              </div>
             </Show>
           </div>
           <Show when={error()}>
@@ -1074,15 +1096,9 @@ export const ProvidersPage: Component = () => {
     id: provider.id ?? "",
     name: provider.name ?? "",
     ...provider,
-    supportsBalanceQuery:
-      provider.supportsBalanceQuery ??
-      provider.capabilities?.balance?.supported === true,
-    supportsUsageQuery:
-      provider.supportsUsageQuery ??
-      provider.capabilities?.usage?.supported === true,
-    supportsModelsQuery:
-      provider.supportsModelsQuery ??
-      provider.capabilities?.models?.supported === true,
+    supportsBalanceQuery: provider.supportsBalanceQuery ?? false,
+    supportsUsageQuery: provider.supportsUsageQuery ?? false,
+    supportsModelsQuery: provider.supportsModelsQuery ?? false,
     subscriptionCount: provider.subscriptionCount ?? 0,
     toolCount: provider.toolCount ?? 0,
   });

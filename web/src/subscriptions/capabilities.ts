@@ -4,18 +4,20 @@
 
 import type { Provider, QueryCapability } from "./types";
 
+const PROVIDER_FLAGS: Record<
+  QueryCapability,
+  "supportsUsageQuery" | "supportsBalanceQuery" | "supportsModelsQuery"
+> = {
+  usage: "supportsUsageQuery",
+  balance: "supportsBalanceQuery",
+  models: "supportsModelsQuery",
+};
+
 function providerFlag(
   provider: Provider,
   capability: QueryCapability
 ): boolean | undefined {
-  switch (capability) {
-    case "usage":
-      return provider.supportsUsageQuery;
-    case "balance":
-      return provider.supportsBalanceQuery;
-    case "models":
-      return provider.supportsModelsQuery;
-  }
+  return provider[PROVIDER_FLAGS[capability]];
 }
 
 /** Whether the provider itself declares (and can execute) a capability. */

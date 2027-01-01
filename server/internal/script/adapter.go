@@ -25,66 +25,73 @@ func NewAdapter(runtime *Runtime) *Adapter {
 }
 
 func (a *Adapter) UsageHandler(provider providers.Provider, subscription providers.ScriptSubscription) (providers.UsageHandler, bool) {
-	return &scriptUsageHandler{handler: &scriptHandler{
+	return &scriptUsageAdapter{scriptQuery: &scriptQuery{
 		runtime: a.runtime, provider: provider, subscription: subscription, kind: "usage",
 	}}, true
 }
 
 func (a *Adapter) BalanceHandler(provider providers.Provider, subscription providers.ScriptSubscription) (providers.BalanceHandler, bool) {
-	return &scriptBalanceHandler{handler: &scriptHandler{
+	return &scriptBalanceAdapter{scriptQuery: &scriptQuery{
 		runtime: a.runtime, provider: provider, subscription: subscription, kind: "balance",
 	}}, true
 }
 
-type scriptHandler struct {
+type scriptQuery struct {
 	runtime      *Runtime
 	provider     providers.Provider
 	subscription providers.ScriptSubscription
 	kind         string
 }
 
-func (h *scriptHandler) run(ctx context.Context, credentials map[string]string) (RunResult, error) {
-	if h.runtime == nil {
+func (q *scriptQuery) run(ctx context.Context, credentials map[string]string) (RunResult, error) {
+	if q.runtime == nil {
 		return RunResult{}, errors.New("Script runtime is not configured")
 	}
-	timeout := time.Duration(h.provider.EffectiveScriptTimeoutSeconds()) * time.Second
-	config := make(map[string]string, len(h.provider.Config))
-	for key, value := range h.provider.Config {
+	timeout := time.Duration(q.provider.EffectiveScriptTimeoutSeconds()) * time.Second
+	config := make(map[string]string, len(q.provider.Config))
+	for key, value := range q.provider.Config {
 		config[key] = value
 	}
 	credentialCopy := make(map[string]string, len(credentials))
 	for key, value := range credentials {
 		credentialCopy[key] = value
 	}
-	return h.runtime.Run(ctx, RunRequest{
-		Script: h.provider.Script,
-		Kind:   h.kind,
+	return q.runtime.Run(ctx, RunRequest{
+		Script: q.provider.Script,
+		Kind:   q.kind,
 		Subscription: SubscriptionInput{
-			ID:               h.subscription.ID,
-			Name:             h.subscription.Name,
-			Provider:         h.subscription.Provider,
-			ProviderCustom:   h.subscription.ProviderCustom,
-			SubscriptionType: h.subscription.SubscriptionType,
-			PlanID:           h.subscription.PlanID,
+			ID:               q.subscription.ID,
+			Name:             q.subscription.Name,
+			Provider:         q.subscription.Provider,
+			ProviderCustom:   q.subscription.ProviderCustom,
+			SubscriptionType: q.subscription.SubscriptionType,
+			PlanID:           q.subscription.PlanID,
 			Credentials:      credentialCopy,
 		},
 		Provider: ProviderInput{
-			ID:      h.provider.ID,
-			Name:    h.provider.Name,
-			Website: h.provider.Website,
+			ID:      q.provider.ID,
+			Name:    q.provider.Name,
+			Website: q.provider.Website,
 			Config:  config,
 		},
 		Timeout:   timeout,
-		MemoryMiB: h.provider.EffectiveScriptMemoryMiB(),
+		MemoryMiB: q.provider.EffectiveScriptMemoryMiB(),
 	})
 }
 
-type scriptUsageHandler struct {
-	handler *scriptHandler
+func (q *scriptQuery) TestConnection(ctx context.Context, credentials map[string]string) (providers.ConnectionResult, error) {
+	if _, err := q.run(ctx, credentials); err != nil {
+		return providers.ConnectionResult{OK: false, Message: err.Error()}, nil
+	}
+	return providers.ConnectionResult{OK: true, Message: "连接成功"}, nil
 }
 
-func (h *scriptUsageHandler) FetchUsage(ctx context.Context, credentials map[string]string) (providers.UsageResult, error) {
-	result, err := h.handler.run(ctx, credentials)
+type scriptUsageAdapter struct {
+	*scriptQuery
+}
+
+func (a *scriptUsageAdapter) FetchUsage(ctx context.Context, credentials map[string]string) (providers.UsageResult, error) {
+	result, err := a.run(ctx, credentials)
 	if err != nil {
 		return providers.UsageResult{}, err
 	}
@@ -94,19 +101,12 @@ func (h *scriptUsageHandler) FetchUsage(ctx context.Context, credentials map[str
 	return *result.Usage, nil
 }
 
-func (h *scriptUsageHandler) TestConnection(ctx context.Context, credentials map[string]string) (providers.ConnectionResult, error) {
-	if _, err := h.handler.run(ctx, credentials); err != nil {
-		return providers.ConnectionResult{OK: false, Message: err.Error()}, nil
-	}
-	return providers.ConnectionResult{OK: true, Message: "连接成功"}, nil
+type scriptBalanceAdapter struct {
+	*scriptQuery
 }
 
-type scriptBalanceHandler struct {
-	handler *scriptHandler
-}
-
-func (h *scriptBalanceHandler) FetchBalance(ctx context.Context, credentials map[string]string) (providers.BalanceResult, error) {
-	result, err := h.handler.run(ctx, credentials)
+func (a *scriptBalanceAdapter) FetchBalance(ctx context.Context, credentials map[string]string) (providers.BalanceResult, error) {
+	result, err := a.run(ctx, credentials)
 	if err != nil {
 		return providers.BalanceResult{}, err
 	}
@@ -114,11 +114,4 @@ func (h *scriptBalanceHandler) FetchBalance(ctx context.Context, credentials map
 		return providers.BalanceResult{}, errors.New("Script did not return a balance result")
 	}
 	return *result.Balance, nil
-}
-
-func (h *scriptBalanceHandler) TestConnection(ctx context.Context, credentials map[string]string) (providers.ConnectionResult, error) {
-	if _, err := h.handler.run(ctx, credentials); err != nil {
-		return providers.ConnectionResult{OK: false, Message: err.Error()}, nil
-	}
-	return providers.ConnectionResult{OK: true, Message: "连接成功"}, nil
 }

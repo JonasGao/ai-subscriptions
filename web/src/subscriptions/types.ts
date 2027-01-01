@@ -222,6 +222,13 @@ export interface UsageResult {
 /** ScriptKind selects which query capability a script dry-run exercises. */
 export type ScriptKind = "usage" | "balance";
 
+/** ScriptDryRunProvider identifies the unsaved provider for a dry-run. */
+export interface ScriptDryRunProvider {
+  id?: string;
+  name?: string;
+  website?: string;
+}
+
 /** ScriptDryRunInput is the provider page dry-run request (#54). */
 export interface ScriptDryRunInput {
   kind: ScriptKind;
@@ -231,6 +238,12 @@ export interface ScriptDryRunInput {
   script?: string;
   /** Unsaved provider config override; absent uses the saved provider config. */
   config?: Record<string, string>;
+  /** Per-run script timeout override in seconds (0 uses the default). */
+  scriptTimeoutSeconds?: number;
+  /** Per-run script memory override in MiB (0 uses the default). */
+  scriptMemoryMiB?: number;
+  /** Unsaved provider identity for the provider-less dry-run endpoint. */
+  provider?: ScriptDryRunProvider;
 }
 
 /** ScriptDryRunResult is the dry-run response: result, error or logs (#54). */

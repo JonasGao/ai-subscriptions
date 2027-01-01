@@ -161,19 +161,43 @@ func TestProviderScriptValidation(t *testing.T) {
 	}
 }
 
-func TestRestoreProviderResetsScriptFields(t *testing.T) {
+func TestBuiltinProviderRejectsScriptFieldWrites(t *testing.T) {
 	s := openTestStore(t)
 	script := validScript
 	config := map[string]string{"baseUrl": "https://x.example.com"}
 	timeout, memory := 10, 32
-	updated, err := s.UpdateProvider("openai", ProviderUpdates{
-		Script: &script, Config: &config, ScriptTimeoutSeconds: &timeout, ScriptMemoryMiB: &memory,
-	})
-	if err != nil {
-		t.Fatalf("UpdateProvider builtin: %v", err)
+	for _, tc := range []struct {
+		name    string
+		updates ProviderUpdates
+	}{
+		{"script", ProviderUpdates{Script: &script}},
+		{"config", ProviderUpdates{Config: &config}},
+		{"timeout", ProviderUpdates{ScriptTimeoutSeconds: &timeout}},
+		{"memory", ProviderUpdates{ScriptMemoryMiB: &memory}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := s.UpdateProvider("openai", tc.updates)
+			if !errors.Is(err, ErrProviderDeclarationsReadOnly) {
+				t.Fatalf("UpdateProvider error = %v, want ErrProviderDeclarationsReadOnly", err)
+			}
+		})
 	}
-	if updated.Script != script || len(updated.Config) != 1 || updated.ScriptTimeoutSeconds != 10 || updated.ScriptMemoryMiB != 32 {
-		t.Fatalf("updated builtin = %+v", updated)
+}
+
+func TestRestoreProviderResetsScriptFields(t *testing.T) {
+	s := openTestStore(t)
+	script := validScript
+	if _, err := s.db.Exec(`
+		UPDATE providers
+		SET script = ?, config = ?, script_timeout_seconds = 10, script_memory_mib = 32
+		WHERE id = ?`,
+		script, `{"baseUrl":"https://x.example.com"}`, "openai"); err != nil {
+		t.Fatalf("seed builtin script fields: %v", err)
+	}
+	before, ok := s.ProviderByID("openai")
+	if !ok || before.Script != script || len(before.Config) != 1 ||
+		before.ScriptTimeoutSeconds != 10 || before.ScriptMemoryMiB != 32 {
+		t.Fatalf("seeded builtin = %+v ok=%v", before, ok)
 	}
 	restored, err := s.RestoreProvider("openai")
 	if err != nil {

@@ -66,25 +66,25 @@ func (r *AdapterResolver) WithScriptAdapter(script ScriptAdapter) *AdapterResolv
 // for the given plan. ok=false means the capability is unsupported or its
 // declared adapter is not available (for example a script adapter before the
 // script runtime exists).
-func (r *AdapterResolver) Resolve(provider Provider, planID string, kind CapabilityKind, subscriptions ...ScriptSubscription) (ResolvedAdapter, bool) {
+func (r *AdapterResolver) Resolve(provider Provider, planID string, kind CapabilityKind, subscription ScriptSubscription) (ResolvedAdapter, bool) {
 	declaration := EffectiveCapability(provider, planID, kind)
 	if !declaration.Supported || declaration.Adapter == "" {
 		return ResolvedAdapter{}, false
 	}
-	target := scriptSubscriptionTarget(provider, planID, subscriptions)
+	target := scriptSubscriptionTarget(provider, planID, subscription)
 	switch kind {
 	case CapabilityUsage:
-		handler, ok := r.usageHandler(provider, planID, declaration.Adapter, target)
-		if !ok || handler == nil {
+		adapter, ok := r.resolveUsageAdapter(provider, declaration.Adapter, target)
+		if !ok || adapter == nil {
 			return ResolvedAdapter{}, false
 		}
-		return ResolvedAdapter{Kind: kind, Name: declaration.Adapter, Usage: handler}, true
+		return ResolvedAdapter{Kind: kind, Name: declaration.Adapter, Usage: adapter}, true
 	case CapabilityBalance:
-		handler, ok := r.balanceHandler(provider, planID, declaration.Adapter, target)
-		if !ok || handler == nil {
+		adapter, ok := r.resolveBalanceAdapter(provider, declaration.Adapter, target)
+		if !ok || adapter == nil {
 			return ResolvedAdapter{}, false
 		}
-		return ResolvedAdapter{Kind: kind, Name: declaration.Adapter, Balance: handler}, true
+		return ResolvedAdapter{Kind: kind, Name: declaration.Adapter, Balance: adapter}, true
 	case CapabilityModels:
 		modelsAPIURL := ResolveModelsAPIURL(provider, planID)
 		if modelsAPIURL == "" {
@@ -98,25 +98,21 @@ func (r *AdapterResolver) Resolve(provider Provider, planID string, kind Capabil
 				ModelsAPIURL: modelsAPIURL,
 			}, true
 		}
-		handler := r.models[declaration.Adapter]
-		if handler == nil {
+		modelsAdapter := r.models[declaration.Adapter]
+		if modelsAdapter == nil {
 			return ResolvedAdapter{}, false
 		}
 		return ResolvedAdapter{
 			Kind:         kind,
 			Name:         declaration.Adapter,
-			Models:       handler,
+			Models:       modelsAdapter,
 			ModelsAPIURL: modelsAPIURL,
 		}, true
 	}
 	return ResolvedAdapter{}, false
 }
 
-func scriptSubscriptionTarget(provider Provider, planID string, subscriptions []ScriptSubscription) ScriptSubscription {
-	var target ScriptSubscription
-	if len(subscriptions) > 0 {
-		target = subscriptions[0]
-	}
+func scriptSubscriptionTarget(provider Provider, planID string, target ScriptSubscription) ScriptSubscription {
 	if target.Provider == "" {
 		target.Provider = provider.ID
 	}
@@ -126,45 +122,26 @@ func scriptSubscriptionTarget(provider Provider, planID string, subscriptions []
 	return target
 }
 
-func (r *AdapterResolver) usageHandler(provider Provider, planID, adapter string, target ScriptSubscription) (UsageHandler, bool) {
+func (r *AdapterResolver) resolveUsageAdapter(provider Provider, adapter string, target ScriptSubscription) (UsageHandler, bool) {
 	if adapter == AdapterScript {
 		if r.script == nil {
 			return nil, false
 		}
 		return r.script.UsageHandler(provider, target)
 	}
-	handler, ok := r.usage[adapter]
-	return handler, ok
+	resolved, ok := r.usage[adapter]
+	return resolved, ok
 }
 
-func (r *AdapterResolver) balanceHandler(provider Provider, planID, adapter string, target ScriptSubscription) (BalanceHandler, bool) {
+func (r *AdapterResolver) resolveBalanceAdapter(provider Provider, adapter string, target ScriptSubscription) (BalanceHandler, bool) {
 	if adapter == AdapterScript {
 		if r.script == nil {
 			return nil, false
 		}
 		return r.script.BalanceHandler(provider, target)
 	}
-	handler, ok := r.balance[adapter]
-	return handler, ok
-}
-
-// ResolveUsageAdapter is the package-level convenience entry over the built-in
-// resolver. An optional HTTPDoer overrides DefaultHTTPClient.
-func ResolveUsageAdapter(provider Provider, planID string, clients ...HTTPDoer) (UsageHandler, bool) {
-	resolved, ok := NewAdapterResolver(clients...).Resolve(provider, planID, CapabilityUsage)
-	return resolved.Usage, ok
-}
-
-// ResolveBalanceAdapter resolves a provider's balance adapter.
-func ResolveBalanceAdapter(provider Provider, planID string, clients ...HTTPDoer) (BalanceHandler, bool) {
-	resolved, ok := NewAdapterResolver(clients...).Resolve(provider, planID, CapabilityBalance)
-	return resolved.Balance, ok
-}
-
-// ResolveModelsAdapter resolves a provider's models adapter plus its endpoint.
-func ResolveModelsAdapter(provider Provider, planID string, clients ...HTTPDoer) (ModelsHandler, string, bool) {
-	resolved, ok := NewAdapterResolver(clients...).Resolve(provider, planID, CapabilityModels)
-	return resolved.Models, resolved.ModelsAPIURL, ok
+	resolved, ok := r.balance[adapter]
+	return resolved, ok
 }
 
 // HasBuiltinAdapter reports whether name is registered as a built-in adapter
@@ -191,11 +168,6 @@ func HasBuiltinAdapter(kind CapabilityKind, name string) bool {
 	return false
 }
 
-// scriptAdapterAvailable reports whether a script adapter runtime is available.
-// #54 ships the embedded goja child-process runtime with the binary, so a
-// provider declaring the reserved "script" adapter lights up capability flags.
-func scriptAdapterAvailable() bool { return true }
-
 // capabilityAvailable reports whether a declaration resolves to an available
 // adapter. planID selects a plan-level models endpoint when needed.
 func capabilityAvailable(provider Provider, planID string, kind CapabilityKind, declaration CapabilityDeclaration) bool {
@@ -203,14 +175,9 @@ func capabilityAvailable(provider Provider, planID string, kind CapabilityKind, 
 		return false
 	}
 	switch kind {
-	case CapabilityUsage:
+	case CapabilityUsage, CapabilityBalance:
 		if declaration.Adapter == AdapterScript {
-			return scriptAdapterAvailable()
-		}
-		return HasBuiltinAdapter(kind, declaration.Adapter)
-	case CapabilityBalance:
-		if declaration.Adapter == AdapterScript {
-			return scriptAdapterAvailable()
+			return true
 		}
 		return HasBuiltinAdapter(kind, declaration.Adapter)
 	case CapabilityModels:

@@ -43,7 +43,7 @@ func TestAdapterResolutionEntry(t *testing.T) {
 	}
 	for _, tc := range usageCases {
 		t.Run("usage/"+tc.name, func(t *testing.T) {
-			resolved, ok := resolver.Resolve(providerWith(tc.provider), tc.planID, CapabilityUsage)
+			resolved, ok := resolver.Resolve(providerWith(tc.provider), tc.planID, CapabilityUsage, ScriptSubscription{})
 			if ok != tc.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
 			}
@@ -94,7 +94,7 @@ func TestAdapterResolutionEntry(t *testing.T) {
 	}
 	for _, tc := range balanceCases {
 		t.Run("balance/"+tc.name, func(t *testing.T) {
-			resolved, ok := resolver.Resolve(tc.provider, tc.planID, CapabilityBalance)
+			resolved, ok := resolver.Resolve(tc.provider, tc.planID, CapabilityBalance, ScriptSubscription{})
 			if ok != tc.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
 			}
@@ -129,7 +129,7 @@ func TestAdapterResolutionEntry(t *testing.T) {
 	}
 	for _, tc := range modelsCases {
 		t.Run("models/"+tc.name, func(t *testing.T) {
-			resolved, ok := resolver.Resolve(tc.provider, tc.planID, CapabilityModels)
+			resolved, ok := resolver.Resolve(tc.provider, tc.planID, CapabilityModels, ScriptSubscription{})
 			if ok != tc.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
 			}
@@ -168,11 +168,11 @@ func TestAdapterResolutionEntry(t *testing.T) {
 func TestCapabilityFlagsMatchResolver(t *testing.T) {
 	resolver := NewAdapterResolver()
 	resolvesAny := func(provider Provider, kind CapabilityKind) bool {
-		if _, ok := resolver.Resolve(provider, "", kind); ok {
+		if _, ok := resolver.Resolve(provider, "", kind, ScriptSubscription{}); ok {
 			return true
 		}
 		for _, plan := range provider.Plans {
-			if _, ok := resolver.Resolve(provider, plan.ID, kind); ok {
+			if _, ok := resolver.Resolve(provider, plan.ID, kind, ScriptSubscription{}); ok {
 				return true
 			}
 		}
