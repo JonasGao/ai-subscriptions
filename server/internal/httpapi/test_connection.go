@@ -64,7 +64,7 @@ func decodeProviderTestBody(r *http.Request) (provider, planID string, credentia
 // testProviderConnection ports the old route dispatch: the plan-aware usage
 // handler wins over the provider-wide balance handler; neither means the
 // provider cannot be tested. A handler error is the route's catch-all 500.
-func (opts Options) testProviderConnection(ctx context.Context, provider, planID string, credentials map[string]string) (providers.ConnectionResult, int, string) {
+func (opts Options) testProviderConnection(ctx context.Context, provider, planID string, credentials map[string]string, subscription *providers.ScriptSubscription) (providers.ConnectionResult, int, string) {
 	// The provider record in the database decides whether the id is known;
 	// unknown/tombstoned providers are unsupported (ADR-0020).
 	providerRecord, ok := opts.providerByID(provider)
@@ -73,8 +73,27 @@ func (opts Options) testProviderConnection(ctx context.Context, provider, planID
 			"Test connection not supported for " + provider
 	}
 
-	resolver := providers.NewAdapterResolver(opts.providerHTTP())
-	if resolved, ok := resolver.Resolve(providerRecord, planID, providers.CapabilityUsage); ok && resolved.Usage != nil {
+	usageTarget := providers.ScriptSubscription{Provider: provider, PlanID: planID, SubscriptionType: "recurring"}
+	balanceTarget := providers.ScriptSubscription{Provider: provider, PlanID: planID, SubscriptionType: "one-time"}
+	if subscription != nil {
+		usageTarget = *subscription
+		balanceTarget = *subscription
+		if usageTarget.Provider == "" {
+			usageTarget.Provider = provider
+		}
+		if balanceTarget.Provider == "" {
+			balanceTarget.Provider = provider
+		}
+		if usageTarget.PlanID == "" {
+			usageTarget.PlanID = planID
+		}
+		if balanceTarget.PlanID == "" {
+			balanceTarget.PlanID = planID
+		}
+	}
+
+	resolver := opts.adapterResolver()
+	if resolved, ok := resolver.Resolve(providerRecord, planID, providers.CapabilityUsage, usageTarget); ok && resolved.Usage != nil {
 		result, err := resolved.Usage.TestConnection(ctx, credentials)
 		if err != nil {
 			return providers.ConnectionResult{}, http.StatusInternalServerError, "Failed to test connection"
@@ -82,7 +101,7 @@ func (opts Options) testProviderConnection(ctx context.Context, provider, planID
 		return result, 0, ""
 	}
 
-	if resolved, ok := resolver.Resolve(providerRecord, planID, providers.CapabilityBalance); ok && resolved.Balance != nil {
+	if resolved, ok := resolver.Resolve(providerRecord, planID, providers.CapabilityBalance, balanceTarget); ok && resolved.Balance != nil {
 		result, err := resolved.Balance.TestConnection(ctx, credentials)
 		if err != nil {
 			return providers.ConnectionResult{}, http.StatusInternalServerError, "Failed to test connection"
@@ -105,7 +124,7 @@ func handleTestConnection(opts Options) http.HandlerFunc {
 		}
 
 		result, status, message := opts.testProviderConnection(
-			r.Context(), provider, planID, credentials,
+			r.Context(), provider, planID, credentials, nil,
 		)
 		if status != 0 {
 			writeError(w, status, message)
@@ -138,8 +157,9 @@ func handleSubscriptionTestConnection(opts Options) http.HandlerFunc {
 			return
 		}
 
+		target := scriptTarget(*sub)
 		result, status, message := opts.testProviderConnection(
-			r.Context(), sub.Provider, sub.PlanID, credentials,
+			r.Context(), sub.Provider, sub.PlanID, credentials, &target,
 		)
 		if status != 0 {
 			writeError(w, status, message)

@@ -56,10 +56,10 @@ func TestCreateProviderWithDeclarations(t *testing.T) {
 	if provider["modelsApiUrl"] != "https://relay.example.com/v1/models" {
 		t.Errorf("modelsApiUrl = %v", provider["modelsApiUrl"])
 	}
-	// The script adapter has no runtime yet, so the derived capability flag
-	// stays false while the declaration is preserved.
-	if provider["supportsUsageQuery"] != false {
-		t.Errorf("supportsUsageQuery = %v, want false without script runtime", provider["supportsUsageQuery"])
+	// #54 ships the embedded script runtime, so a "script" declaration now
+	// lights up its capability flag.
+	if provider["supportsUsageQuery"] != true {
+		t.Errorf("supportsUsageQuery = %v, want true with script runtime", provider["supportsUsageQuery"])
 	}
 	if provider["supportsModelsQuery"] != true || provider["supportsBalanceQuery"] != false {
 		t.Errorf("supports flags = models:%v balance:%v",

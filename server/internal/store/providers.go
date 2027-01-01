@@ -12,6 +12,7 @@ import (
 
 	"ai-subscriptions/internal/providers"
 	"ai-subscriptions/internal/providers/seeddata"
+	scriptrunner "ai-subscriptions/internal/script"
 )
 
 // ProviderCatalog is the read-only provider directory the store depends on
@@ -51,6 +52,11 @@ var (
 	ErrCapabilityAdapterInvalid     = errors.New("Unsupported capability adapter")
 	ErrModelsCapabilityWithoutURL   = errors.New("Models query requires modelsApiUrl")
 	ErrSubscriptionTypeNotSupported = errors.New("Subscription type is not supported by provider")
+	ErrProviderScriptInvalid        = errors.New("Invalid provider script")
+	ErrProviderScriptTooLong        = errors.New("Provider script exceeds maximum length")
+	ErrProviderScriptTimeoutInvalid = errors.New("Provider scriptTimeoutSeconds must be 0 (use default) or between 1 and 300")
+	ErrProviderScriptMemoryInvalid  = errors.New("Provider scriptMemoryMiB must be 0 (use default) or between 16 and 512")
+	ErrProviderConfigInvalid        = errors.New("Provider config must be an object of 1-64 non-empty string keys with at most 64 entries")
 )
 
 // providerIDPattern keeps ids safe as DATA_DIR/providers/<id>/ directory names
@@ -75,6 +81,12 @@ type ProviderInput struct {
 	// ModelsAPIURL is the OpenAI-compatible model list endpoint. A non-empty
 	// value enables the models capability with the OpenAI-compatible adapter.
 	ModelsAPIURL string
+	// Script is the provider's script adapter source (#54). Saving compiles it
+	// for syntax only and never executes it.
+	Script               string
+	Config               map[string]string
+	ScriptTimeoutSeconds int
+	ScriptMemoryMiB      int
 }
 
 // ProviderUpdates is a partial update: nil fields are left unchanged. Enabled
@@ -90,6 +102,12 @@ type ProviderUpdates struct {
 	CredentialFields  *[]providers.CredentialField
 	Capabilities      *providers.Capabilities
 	ModelsAPIURL      *string
+	// Script, Config and the script limits are user-editable on any provider;
+	// built-ins restore them to empty/0 defaults.
+	Script               *string
+	Config               *map[string]string
+	ScriptTimeoutSeconds *int
+	ScriptMemoryMiB      *int
 }
 
 // ProviderReference names a subscription or tool that references a provider.
@@ -122,7 +140,8 @@ func (e *ProviderSubscriptionConflictError) Error() string {
 
 const providerSelectColumns = `id, name, description, website, balance_api_url, usage_api_url,
 	models_api_url, models_require_credentials, subscription_types, usage_adapter,
-	balance_adapter, models_adapter, enabled, is_builtin, deleted_at`
+	balance_adapter, models_adapter, script, config, script_timeout_seconds,
+	script_memory_mib, enabled, is_builtin, deleted_at`
 
 // Providers returns the active (non-deleted) provider catalogue in seed/display
 // order, with plans and credential fields attached. Disabled providers stay in
@@ -266,6 +285,7 @@ func scanProviderRow(scanner rowScanner) (providers.Provider, error) {
 	var modelsRequireCredentials sql.NullInt64
 	var subscriptionTypesJSON string
 	var usageAdapter, balanceAdapter, modelsAdapter string
+	var configJSON string
 	var enabled, isBuiltin int
 	var deletedAt string
 	if err := scanner.Scan(
@@ -281,12 +301,17 @@ func scanProviderRow(scanner rowScanner) (providers.Provider, error) {
 		&usageAdapter,
 		&balanceAdapter,
 		&modelsAdapter,
+		&provider.Script,
+		&configJSON,
+		&provider.ScriptTimeoutSeconds,
+		&provider.ScriptMemoryMiB,
 		&enabled,
 		&isBuiltin,
 		&deletedAt,
 	); err != nil {
 		return providers.Provider{}, err
 	}
+	provider.Config = decodeProviderConfig(configJSON)
 	subscriptionTypes, err := decodeSubscriptionTypes(subscriptionTypesJSON)
 	if err != nil {
 		return providers.Provider{}, err
@@ -383,6 +408,90 @@ func encodeSubscriptionTypes(types []string) string {
 }
 
 func boolPointer(value bool) *bool { return &value }
+
+func decodeProviderConfig(raw string) map[string]string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var config map[string]string
+	if err := json.Unmarshal([]byte(raw), &config); err != nil {
+		return nil
+	}
+	if len(config) == 0 {
+		return nil
+	}
+	return config
+}
+
+func encodeProviderConfig(config map[string]string) string {
+	if len(config) == 0 {
+		return "{}"
+	}
+	encoded, err := json.Marshal(config)
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
+}
+
+func normalizeProviderScript(raw string) (string, error) {
+	if len(raw) > providers.MaxScriptBytes {
+		return "", fmt.Errorf("%w: %d bytes exceeds %d", ErrProviderScriptTooLong, len(raw), providers.MaxScriptBytes)
+	}
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	if err := scriptrunner.ValidateSource(raw); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrProviderScriptInvalid, err)
+	}
+	return raw, nil
+}
+
+func normalizeProviderConfig(input map[string]string) (map[string]string, error) {
+	if len(input) == 0 {
+		return nil, nil
+	}
+	if len(input) > 64 {
+		return nil, fmt.Errorf("%w: too many entries", ErrProviderConfigInvalid)
+	}
+	normalized := make(map[string]string, len(input))
+	totalBytes := 0
+	for rawKey, value := range input {
+		key := strings.TrimSpace(rawKey)
+		if key == "" || len(key) > 64 {
+			return nil, fmt.Errorf("%w: invalid key %q", ErrProviderConfigInvalid, rawKey)
+		}
+		if _, exists := normalized[key]; exists {
+			return nil, fmt.Errorf("%w: duplicate key %q", ErrProviderConfigInvalid, key)
+		}
+		totalBytes += len(key) + len(value)
+		if totalBytes > 64*1024 {
+			return nil, fmt.Errorf("%w: too large", ErrProviderConfigInvalid)
+		}
+		normalized[key] = value
+	}
+	return normalized, nil
+}
+
+func normalizeScriptTimeoutSeconds(value int) (int, error) {
+	if value == 0 {
+		return 0, nil
+	}
+	if value < providers.MinScriptTimeoutSeconds || value > providers.MaxScriptTimeoutSeconds {
+		return 0, ErrProviderScriptTimeoutInvalid
+	}
+	return value, nil
+}
+
+func normalizeScriptMemoryMiB(value int) (int, error) {
+	if value == 0 {
+		return 0, nil
+	}
+	if value < providers.MinScriptMemoryMiB || value > providers.MaxScriptMemoryMiB {
+		return 0, ErrProviderScriptMemoryInvalid
+	}
+	return value, nil
+}
 
 // ProviderByID returns one active provider with its plans and credential
 // fields. Unknown and tombstoned ids report ok=false; disabled providers are
@@ -673,6 +782,22 @@ func (s *Store) CreateProvider(input ProviderInput) (providers.Provider, error) 
 	if err != nil {
 		return providers.Provider{}, err
 	}
+	script, err := normalizeProviderScript(input.Script)
+	if err != nil {
+		return providers.Provider{}, err
+	}
+	config, err := normalizeProviderConfig(input.Config)
+	if err != nil {
+		return providers.Provider{}, err
+	}
+	timeoutSeconds, err := normalizeScriptTimeoutSeconds(input.ScriptTimeoutSeconds)
+	if err != nil {
+		return providers.Provider{}, err
+	}
+	memoryMiB, err := normalizeScriptMemoryMiB(input.ScriptMemoryMiB)
+	if err != nil {
+		return providers.Provider{}, err
+	}
 
 	now := s.nowISO()
 	ctx := context.Background()
@@ -695,11 +820,13 @@ func (s *Store) CreateProvider(input ProviderInput) (providers.Provider, error) 
 				id, name, description, website, balance_api_url, usage_api_url,
 				models_api_url, models_require_credentials, subscription_types,
 				usage_adapter, balance_adapter, models_adapter,
+				script, config, script_timeout_seconds, script_memory_mib,
 				enabled, is_builtin, sort_order, deleted_at, created_at, updated_at
-			) VALUES(?, ?, ?, ?, '', '', ?, NULL, ?, ?, ?, ?, 1, 0, ?, '', ?, ?)`,
+			) VALUES(?, ?, ?, ?, '', '', ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, '', ?, ?)`,
 			input.ID, name, description, website, modelsAPIURL,
 			encodeSubscriptionTypes(subscriptionTypes),
 			adapterFromCapability(caps.Usage), adapterFromCapability(caps.Balance), adapterFromCapability(caps.Models),
+			script, encodeProviderConfig(config), timeoutSeconds, memoryMiB,
 			sortOrder, now, now,
 		); err != nil {
 			return fmt.Errorf("insert provider: %w", err)
@@ -811,18 +938,49 @@ func (s *Store) UpdateProvider(id string, updates ProviderUpdates) (providers.Pr
 				return err
 			}
 		}
+		script := current.Script
+		if updates.Script != nil {
+			script, err = normalizeProviderScript(*updates.Script)
+			if err != nil {
+				return err
+			}
+		}
+		config := current.Config
+		if updates.Config != nil {
+			config, err = normalizeProviderConfig(*updates.Config)
+			if err != nil {
+				return err
+			}
+		}
+		timeoutSeconds := current.ScriptTimeoutSeconds
+		if updates.ScriptTimeoutSeconds != nil {
+			timeoutSeconds, err = normalizeScriptTimeoutSeconds(*updates.ScriptTimeoutSeconds)
+			if err != nil {
+				return err
+			}
+		}
+		memoryMiB := current.ScriptMemoryMiB
+		if updates.ScriptMemoryMiB != nil {
+			memoryMiB, err = normalizeScriptMemoryMiB(*updates.ScriptMemoryMiB)
+			if err != nil {
+				return err
+			}
+		}
 
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE providers
 			SET name = ?, description = ?, website = ?, models_api_url = ?,
 			    subscription_types = ?, usage_adapter = ?, balance_adapter = ?,
-			    models_adapter = ?, enabled = ?, updated_at = ?
+			    models_adapter = ?, script = ?, config = ?,
+			    script_timeout_seconds = ?, script_memory_mib = ?,
+			    enabled = ?, updated_at = ?
 			WHERE id = ?`,
 			name, description, website, modelsAPIURL,
 			encodeSubscriptionTypes(subscriptionTypes),
 			adapterFromCapability(capabilities.Usage),
 			adapterFromCapability(capabilities.Balance),
 			adapterFromCapability(capabilities.Models),
+			script, encodeProviderConfig(config), timeoutSeconds, memoryMiB,
 			boolInt(enabled), s.nowISO(), id); err != nil {
 			return fmt.Errorf("update provider: %w", err)
 		}
@@ -1034,7 +1192,9 @@ func (s *Store) RestoreProvider(id string) (providers.Provider, error) {
 				balance_api_url = ?, usage_api_url = ?, models_api_url = ?,
 				models_require_credentials = ?,
 				subscription_types = ?, usage_adapter = ?, balance_adapter = ?,
-				models_adapter = ?, enabled = 1, deleted_at = '',
+				models_adapter = ?, script = '', config = '{}',
+				script_timeout_seconds = 0, script_memory_mib = 0,
+				enabled = 1, deleted_at = '',
 				updated_at = ?
 			WHERE id = ?`,
 			seed.Name, seed.Description, seed.Website,

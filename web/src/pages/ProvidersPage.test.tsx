@@ -272,6 +272,10 @@ describe("ProvidersPage", () => {
         models: { supported: false },
       },
       modelsApiUrl: "",
+      script: "",
+      config: {},
+      scriptTimeoutSeconds: 0,
+      scriptMemoryMiB: 0,
     });
     const createdCard = cardFor("我的中转");
     expect(within(createdCard).getByText("自定义提供商")).toBeTruthy();
@@ -536,6 +540,10 @@ describe("ProvidersPage", () => {
         models: { supported: false },
       },
       modelsApiUrl: "",
+      script: "",
+      config: {},
+      scriptTimeoutSeconds: 0,
+      scriptMemoryMiB: 0,
     });
   });
 
@@ -660,6 +668,10 @@ describe("ProvidersPage", () => {
         models: { supported: false },
       },
       modelsApiUrl: "https://relay.example.com/v1/models",
+      script: "",
+      config: {},
+      scriptTimeoutSeconds: 0,
+      scriptMemoryMiB: 0,
     });
     const card = cardFor("我的中转");
     expect(within(card).getByText(/订阅类型：周期性/)).toBeTruthy();
@@ -727,5 +739,182 @@ describe("ProvidersPage", () => {
     // Subscription types stay editable on built-ins.
     expect(within(dialog).getByLabelText("周期性")).toBeTruthy();
     expect(within(dialog).getByLabelText("一次性")).toBeTruthy();
+  });
+
+  it("edits script adapter script, config and limits with a login template", async () => {
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      script: "",
+      config: {},
+      credentialFields: [
+        { key: "token", label: "Token", type: "password", required: true },
+      ],
+      capabilities: {
+        usage: { supported: true, adapter: "script" },
+        balance: { supported: false },
+        models: { supported: false },
+      },
+    });
+    let putBody: Record<string, unknown> | null = null;
+    stubFetch({
+      ...routes([relay]),
+      "PUT /api/providers/relay": (init) => {
+        putBody = JSON.parse(String(init?.body));
+        return { body: { ...relay, ...putBody } };
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "插入脚本模板" })
+    );
+    const scriptInput = within(dialog).getByLabelText(
+      "脚本"
+    ) as HTMLTextAreaElement;
+    expect(scriptInput.value).toContain("http.request");
+    expect(scriptInput.value).toContain("set-cookie");
+    expect(scriptInput.value).toContain("cookie");
+    expect(scriptInput.value).toContain("provider.config");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加配置项" }));
+    fireEvent.input(within(dialog).getByLabelText("配置键"), {
+      target: { value: "baseUrl" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("配置值"), {
+      target: { value: "https://relay.example.com" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("脚本超时（秒）"), {
+      target: { value: "15" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("脚本内存上限（MiB）"), {
+      target: { value: "48" },
+    });
+    fireEvent.submit(dialogForm());
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(putBody).not.toBeNull();
+    expect(putBody!.script).toBe(scriptInput.value);
+    expect(putBody!.config).toEqual({ baseUrl: "https://relay.example.com" });
+    expect(putBody!.scriptTimeoutSeconds).toBe(15);
+    expect(putBody!.scriptMemoryMiB).toBe(48);
+  });
+
+  it("dry-runs the script with temporary credentials and shows result and logs", async () => {
+    const relayScript =
+      "(http, kind, subscription, provider) => ({ weekly: null })";
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      script: relayScript,
+      config: { baseUrl: "https://relay.example.com" },
+      credentialFields: [
+        { key: "token", label: "Token", type: "password", required: true },
+      ],
+      capabilities: {
+        usage: { supported: true, adapter: "script" },
+        balance: { supported: true, adapter: "script" },
+        models: { supported: false },
+      },
+    });
+    let dryRunBody: Record<string, unknown> | null = null;
+    stubFetch({
+      ...routes([relay]),
+      "POST /api/providers/relay/script/dry-run": (init) => {
+        dryRunBody = JSON.parse(String(init?.body));
+        return {
+          body: {
+            result: {
+              provider: "relay",
+              fiveHour: {
+                limit: "10",
+                used: "2",
+                remaining: "8",
+                resetTime: null,
+              },
+              weekly: null,
+              monthly: null,
+            },
+            error: null,
+            logs: ["登录成功", "取数成功"],
+          },
+        };
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.input(within(dialog).getByLabelText("试运行凭据 Token"), {
+      target: { value: "temp-token" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("查询类型"), {
+      target: { value: "balance" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByText(/登录成功/)).toBeTruthy()
+    );
+    expect(within(dialog).getByText(/取数成功/)).toBeTruthy();
+    expect(within(dialog).getByText(/"remaining": "8"/)).toBeTruthy();
+    expect(dryRunBody).toEqual({
+      kind: "balance",
+      credentials: { token: "temp-token" },
+      script: relayScript,
+      config: { baseUrl: "https://relay.example.com" },
+    });
+  });
+
+  it("shows dry-run errors and script logs inline", async () => {
+    const relay = makeProvider({
+      id: "relay",
+      name: "我的中转",
+      isBuiltin: false,
+      script: "() => ({})",
+      config: {},
+      credentialFields: [],
+      capabilities: {
+        usage: { supported: true, adapter: "script" },
+        balance: { supported: false },
+        models: { supported: false },
+      },
+    });
+    stubFetch({
+      ...routes([relay]),
+      "POST /api/providers/relay/script/dry-run": {
+        body: {
+          result: null,
+          error: 'usage result field "fiveHour.limit": is required',
+          logs: ["失败前日志"],
+        },
+      },
+    });
+
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    fireEvent.click(
+      within(cardFor("我的中转")).getByRole("button", { name: "编辑" })
+    );
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.click(within(dialog).getByRole("button", { name: "试运行" }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert").textContent).toContain(
+        "fiveHour.limit"
+      )
+    );
+    expect(within(dialog).getByText(/失败前日志/)).toBeTruthy();
   });
 });

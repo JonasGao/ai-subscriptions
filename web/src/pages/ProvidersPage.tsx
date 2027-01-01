@@ -10,6 +10,7 @@ import { createDialogFocus } from "../lib/dialogFocus";
 import {
   createProvider,
   deleteProvider,
+  dryRunProviderScript,
   fetchProviderRegistry,
   fetchUnregisteredProviders,
   ProviderInUseError,
@@ -24,6 +25,7 @@ import type {
   EnrichedProvider,
   PlanDefinition,
   ProviderReference,
+  ScriptKind,
   SubscriptionType,
   UnregisteredProviderName,
 } from "../subscriptions/types";
@@ -34,6 +36,89 @@ const SUBSCRIPTION_TYPE_LABELS: Record<SubscriptionType, string> = {
 };
 
 const ALL_SUBSCRIPTION_TYPES: SubscriptionType[] = ["recurring", "one-time"];
+
+/**
+ * SCRIPT_TEMPLATE is the built-in login-then-fetch script example (#54): it
+ * logs in, reads the set-cookie headers (lowercase keys, array values), joins
+ * them into a cookie header and queries usage or balance with that cookie.
+ */
+export const SCRIPT_TEMPLATE = `// 脚本求值结果必须是一个函数：(http, kind, subscription, provider) => result。
+// 脚本只能使用 JS 内建对象和注入的 http.request，不能访问文件、环境变量或第三方依赖。
+// http.request 不会自动跟随重定向（3xx 原样返回）；cookie 需要自己从响应的
+// set-cookie 读取（键为小写，值是数组），并在后续请求的 headers.cookie 里带回。
+(http, kind, subscription, provider) => {
+  const baseUrl = (provider.config && provider.config.baseUrl) || provider.website;
+  if (!baseUrl) {
+    throw new Error("请在提供商配置中填写 baseUrl（站点地址）");
+  }
+  const root = baseUrl.replace(/\/$/, "");
+
+  // 1. 登录：从 set-cookie 读取 cookie 并在后续请求带回。
+  const login = http.request({
+    method: "POST",
+    url: root + "/api/login",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      username: subscription.credentials.username,
+      password: subscription.credentials.password,
+    }),
+  });
+  if (login.status < 200 || login.status >= 300) {
+    throw new Error("登录失败，状态码 " + login.status);
+  }
+  const cookieItems = login.headers["set-cookie"] || [];
+  if (cookieItems.length === 0) {
+    throw new Error("登录响应没有返回 set-cookie");
+  }
+  const cookieHeader = cookieItems.map((item) => item.split(";")[0]).join("; ");
+
+  // 2. 带上 cookie 取数；遇到 3xx 不会自动跟随，需要时自己再发请求。
+  if (kind === "usage") {
+    const response = http.request({
+      method: "GET",
+      url: root + "/api/usage",
+      headers: { cookie: cookieHeader },
+    });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error("用量查询失败，状态码 " + response.status);
+    }
+    const data = JSON.parse(response.body);
+    return {
+      fiveHour: {
+        limit: String(data.limit),
+        used: String(data.used),
+        remaining: String(data.limit - data.used),
+        resetTime: data.resetTime || null,
+      },
+      weekly: null,
+      monthly: null,
+    };
+  }
+
+  const response = http.request({
+    method: "GET",
+    url: root + "/api/balance",
+    headers: { cookie: cookieHeader },
+  });
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error("余额查询失败，状态码 " + response.status);
+  }
+  const data = JSON.parse(response.body);
+  return {
+    isAvailable: true,
+    balanceInfos: [
+      {
+        currency: data.currency || "USD",
+        available: String(data.available),
+        total: null,
+        toppedUp: null,
+        granted: null,
+        used: null,
+        frozen: null,
+      },
+    ],
+  };
+}`;
 
 /** UrlRow renders one labelled external link, or nothing when absent. */
 const UrlRow: Component<{ label: string; url?: string }> = (props) => (
@@ -215,6 +300,10 @@ interface ProviderFormValues {
   credentialFields?: CredentialField[];
   capabilities?: Capabilities;
   modelsApiUrl?: string;
+  script?: string;
+  config?: Record<string, string>;
+  scriptTimeoutSeconds?: number;
+  scriptMemoryMiB?: number;
 }
 
 interface ProviderFormDialogProps {
@@ -271,6 +360,41 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
       ? editingProvider?.capabilities?.balance?.supported === true
       : false
   );
+  const [formScript, setFormScript] = createSignal(
+    mode === "edit" && !isBuiltin() ? (editingProvider?.script ?? "") : ""
+  );
+  const [formConfig, setFormConfig] = createSignal<
+    { key: string; value: string }[]
+  >(
+    Object.entries(editingProvider?.config ?? {}).map(([key, value]) => ({
+      key,
+      value,
+    }))
+  );
+  const [formScriptTimeout, setFormScriptTimeout] = createSignal(
+    editingProvider?.scriptTimeoutSeconds
+      ? String(editingProvider.scriptTimeoutSeconds)
+      : ""
+  );
+  const [formScriptMemory, setFormScriptMemory] = createSignal(
+    editingProvider?.scriptMemoryMiB
+      ? String(editingProvider.scriptMemoryMiB)
+      : ""
+  );
+  const [dryRunKind, setDryRunKind] = createSignal<ScriptKind>(
+    editingProvider?.capabilities?.usage?.supported === true
+      ? "usage"
+      : editingProvider?.capabilities?.balance?.supported === true
+        ? "balance"
+        : "usage"
+  );
+  const [dryRunCredentials, setDryRunCredentials] = createSignal<
+    Record<string, string>
+  >({});
+  const [dryRunRunning, setDryRunRunning] = createSignal(false);
+  const [dryRunResult, setDryRunResult] = createSignal<string | null>(null);
+  const [dryRunError, setDryRunError] = createSignal<string | null>(null);
+  const [dryRunLogs, setDryRunLogs] = createSignal<string[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
 
@@ -310,6 +434,79 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
     );
   };
 
+  const updateConfigEntry = (
+    index: number,
+    patch: Partial<{ key: string; value: string }>
+  ) => {
+    setFormConfig((previous) =>
+      previous.map((entry, position) =>
+        position === index ? { ...entry, ...patch } : entry
+      )
+    );
+  };
+
+  const addConfigEntry = () => {
+    setFormConfig((previous) => [...previous, { key: "", value: "" }]);
+  };
+
+  const removeConfigEntry = (index: number) => {
+    setFormConfig((previous) =>
+      previous.filter((_, position) => position !== index)
+    );
+  };
+
+  const collectConfig = (): Record<string, string> => {
+    const config: Record<string, string> = {};
+    for (const entry of formConfig()) {
+      const key = entry.key.trim();
+      if (key) config[key] = entry.value;
+    }
+    return config;
+  };
+
+  const parseOptionalPositiveInt = (
+    value: string
+  ): number | null | undefined => {
+    const trimmed = value.trim();
+    if (trimmed === "") return undefined;
+    const parsed = Number(trimmed);
+    if (!Number.isInteger(parsed) || parsed <= 0) return null;
+    return parsed;
+  };
+
+  const updateDryRunCredential = (key: string, value: string) => {
+    setDryRunCredentials((previous) => ({ ...previous, [key]: value }));
+  };
+
+  const handleDryRun = async () => {
+    const providerId = editingProvider?.id;
+    if (!providerId) return;
+    setDryRunRunning(true);
+    setDryRunError(null);
+    setDryRunResult(null);
+    setDryRunLogs([]);
+    try {
+      const response = await dryRunProviderScript(providerId, {
+        kind: dryRunKind(),
+        credentials: dryRunCredentials(),
+        script: formScript(),
+        config: collectConfig(),
+      });
+      setDryRunLogs(response.logs ?? []);
+      if (response.error) {
+        setDryRunError(response.error);
+      } else if (response.result) {
+        setDryRunResult(JSON.stringify(response.result, null, 2));
+      }
+    } catch (runError) {
+      setDryRunError(
+        runError instanceof Error ? runError.message : "试运行失败"
+      );
+    } finally {
+      setDryRunRunning(false);
+    }
+  };
+
   const adapterFor = (capability: "usage" | "balance"): string | undefined => {
     const declared = editingProvider?.capabilities?.[capability]?.adapter;
     return declared || "script";
@@ -342,6 +539,16 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
       subscriptionTypes,
     };
     if (!isBuiltin()) {
+      const timeoutSeconds = parseOptionalPositiveInt(formScriptTimeout());
+      if (timeoutSeconds === null) {
+        setError("脚本超时必须为正整数（秒）");
+        return;
+      }
+      const memoryMiB = parseOptionalPositiveInt(formScriptMemory());
+      if (memoryMiB === null) {
+        setError("脚本内存上限必须为正整数（MiB）");
+        return;
+      }
       values.credentialFields = formCredentialFields().map((field) => ({
         key: field.key.trim(),
         label: field.label.trim(),
@@ -360,6 +567,10 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
         },
         models: { supported: false },
       };
+      values.script = formScript();
+      values.config = collectConfig();
+      values.scriptTimeoutSeconds = timeoutSeconds ?? 0;
+      values.scriptMemoryMiB = memoryMiB ?? 0;
     }
     setSubmitting(true);
     setError(null);
@@ -518,6 +729,109 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 />
               </label>
 
+              <div class="form-field-wide provider-script-editor">
+                <div class="form-label-row">
+                  <label for="provider-script">
+                    <span>脚本</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="ghost"
+                    onClick={() => setFormScript(SCRIPT_TEMPLATE)}
+                  >
+                    插入脚本模板
+                  </button>
+                </div>
+                <textarea
+                  id="provider-script"
+                  rows="12"
+                  spellcheck={false}
+                  value={formScript()}
+                  onInput={(event) => setFormScript(event.currentTarget.value)}
+                  placeholder="(http, kind, subscription, provider) => result"
+                />
+                <p class="form-hint">
+                  求值结果必须是一个函数：(http, kind, subscription, provider)
+                  =&gt; result；只能使用 JS 内建对象和注入的 http.request，最大
+                  64 KiB。
+                </p>
+              </div>
+
+              <div class="form-field-wide provider-config-editor">
+                <div class="form-label-row">
+                  <span class="form-label">提供商配置</span>
+                  <button type="button" class="ghost" onClick={addConfigEntry}>
+                    添加配置项
+                  </button>
+                </div>
+                <p class="form-hint">
+                  以字符串键值对传给脚本的 provider.config，例如站点地址
+                  baseUrl。
+                </p>
+                <For each={formConfig()}>
+                  {(entry, index) => (
+                    <div class="provider-config-row">
+                      <input
+                        aria-label="配置键"
+                        placeholder="配置键"
+                        value={entry.key}
+                        onInput={(event) =>
+                          updateConfigEntry(index(), {
+                            key: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <input
+                        aria-label="配置值"
+                        placeholder="配置值"
+                        value={entry.value}
+                        onInput={(event) =>
+                          updateConfigEntry(index(), {
+                            value: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <button
+                        type="button"
+                        class="ghost"
+                        onClick={() => removeConfigEntry(index())}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </div>
+
+              <label for="provider-script-timeout">
+                <span>脚本超时（秒）</span>
+                <input
+                  id="provider-script-timeout"
+                  type="number"
+                  min="1"
+                  max="300"
+                  placeholder="默认 30"
+                  value={formScriptTimeout()}
+                  onInput={(event) =>
+                    setFormScriptTimeout(event.currentTarget.value)
+                  }
+                />
+              </label>
+              <label for="provider-script-memory">
+                <span>脚本内存上限（MiB）</span>
+                <input
+                  id="provider-script-memory"
+                  type="number"
+                  min="16"
+                  max="512"
+                  placeholder="默认 64"
+                  value={formScriptMemory()}
+                  onInput={(event) =>
+                    setFormScriptMemory(event.currentTarget.value)
+                  }
+                />
+              </label>
+
               <div class="form-field-wide provider-credential-editor">
                 <div class="form-label-row">
                   <span class="form-label">凭据字段</span>
@@ -588,6 +902,86 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                   )}
                 </For>
               </div>
+
+              <Show when={mode === "edit" && editingProvider}>
+                <div class="form-field-wide script-dry-run">
+                  <h3>试运行</h3>
+                  <p class="form-hint">
+                    临时填写凭据试运行当前编辑器里的脚本与提供商配置；凭据不会保存。
+                  </p>
+                  <div class="script-dry-run-controls">
+                    <label for="script-dry-run-kind">
+                      <span>查询类型</span>
+                      <select
+                        id="script-dry-run-kind"
+                        aria-label="查询类型"
+                        value={dryRunKind()}
+                        onChange={(event) =>
+                          setDryRunKind(event.currentTarget.value as ScriptKind)
+                        }
+                      >
+                        <option value="usage">用量查询</option>
+                        <option value="balance">余额查询</option>
+                      </select>
+                    </label>
+                    <For
+                      each={formCredentialFields().filter(
+                        (field) => field.key.trim() !== ""
+                      )}
+                    >
+                      {(field) => (
+                        <label for={`dry-run-credential-${field.key}`}>
+                          <span>试运行凭据 {field.label || field.key}</span>
+                          <input
+                            id={`dry-run-credential-${field.key}`}
+                            type={
+                              field.type === "password" ? "password" : "text"
+                            }
+                            value={dryRunCredentials()[field.key] ?? ""}
+                            onInput={(event) =>
+                              updateDryRunCredential(
+                                field.key,
+                                event.currentTarget.value
+                              )
+                            }
+                            autocomplete="off"
+                          />
+                        </label>
+                      )}
+                    </For>
+                  </div>
+                  <div class="script-dry-run-actions">
+                    <button
+                      type="button"
+                      class="ghost"
+                      disabled={dryRunRunning()}
+                      onClick={() => void handleDryRun()}
+                    >
+                      {dryRunRunning() ? "试运行中..." : "试运行"}
+                    </button>
+                  </div>
+                  <Show when={dryRunError()}>
+                    <p class="form-error" role="alert">
+                      {dryRunError()}
+                    </p>
+                  </Show>
+                  <Show when={dryRunResult()}>
+                    <div class="script-dry-run-result">
+                      <h4>返回结果</h4>
+                      <pre role="status">{dryRunResult()}</pre>
+                    </div>
+                  </Show>
+                  <div class="script-dry-run-logs">
+                    <h4>脚本日志</h4>
+                    <Show
+                      when={dryRunLogs().length > 0}
+                      fallback={<p class="form-hint">无脚本输出</p>}
+                    >
+                      <pre>{dryRunLogs().join("\n")}</pre>
+                    </Show>
+                  </div>
+                </div>
+              </Show>
             </Show>
           </div>
           <Show when={error()}>
@@ -706,6 +1100,10 @@ export const ProvidersPage: Component = () => {
         credentialFields: values.credentialFields ?? [],
         capabilities: values.capabilities,
         modelsApiUrl: values.modelsApiUrl ?? "",
+        script: values.script ?? "",
+        config: values.config ?? {},
+        scriptTimeoutSeconds: values.scriptTimeoutSeconds ?? 0,
+        scriptMemoryMiB: values.scriptMemoryMiB ?? 0,
       });
       setProviders((previous) => [
         ...(previous ?? []),
@@ -722,6 +1120,10 @@ export const ProvidersPage: Component = () => {
         updates.credentialFields = values.credentialFields ?? [];
         updates.capabilities = values.capabilities;
         updates.modelsApiUrl = values.modelsApiUrl ?? "";
+        updates.script = values.script ?? "";
+        updates.config = values.config ?? {};
+        updates.scriptTimeoutSeconds = values.scriptTimeoutSeconds ?? 0;
+        updates.scriptMemoryMiB = values.scriptMemoryMiB ?? 0;
       }
       const updated = await updateProvider(current.provider.id, updates);
       replaceProvider(current.provider.id, (provider) => ({

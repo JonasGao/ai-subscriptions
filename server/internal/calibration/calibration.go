@@ -15,6 +15,7 @@ import (
 	"ai-subscriptions/internal/crypto"
 	"ai-subscriptions/internal/model"
 	"ai-subscriptions/internal/providers"
+	"ai-subscriptions/internal/script"
 	"ai-subscriptions/internal/store"
 )
 
@@ -35,17 +36,26 @@ type Service struct {
 	Data    *store.Store
 	Fetch   UsageFetcher
 	Catalog ProviderCatalog
+	Script  *script.Runtime
 }
 
-// New builds a Service bound to a store, credential cipher and outbound HTTP
-// client (nil = providers.DefaultHTTPClient). A nil cipher derives one from
-// NEXTAUTH_SECRET like the rest of the old stack.
-func New(data *store.Store, cipher *crypto.Cipher, client providers.HTTPDoer) *Service {
+// New builds a Service bound to a store, credential cipher, outbound HTTP
+// client (nil = providers.DefaultHTTPClient) and optional shared script runtime
+// (#54; nil creates one). A nil cipher derives one from NEXTAUTH_SECRET like
+// the rest of the old stack.
+func New(data *store.Store, cipher *crypto.Cipher, client providers.HTTPDoer, runtime ...*script.Runtime) *Service {
 	if cipher == nil {
 		cipher = crypto.NewFromEnv(os.Getenv)
 	}
-	service := &Service{Data: data, Catalog: data}
-	service.Fetch = service.defaultFetch(cipher, client)
+	scriptRuntime := (*script.Runtime)(nil)
+	if len(runtime) > 0 {
+		scriptRuntime = runtime[0]
+	}
+	if scriptRuntime == nil {
+		scriptRuntime = script.New()
+	}
+	service := &Service{Data: data, Catalog: data, Script: scriptRuntime}
+	service.Fetch = service.defaultFetch(cipher, client, scriptRuntime)
 	return service
 }
 
@@ -90,8 +100,8 @@ func (s *Service) AlignResetTimes(ctx context.Context, triggers []model.ResetTic
 
 // defaultFetch ports computeCandidatesForSub: preconditions first (credentials,
 // then usage-handler resolution), then one provider call. Every skip only logs.
-func (s *Service) defaultFetch(cipher *crypto.Cipher, client providers.HTTPDoer) UsageFetcher {
-	resolver := providers.NewAdapterResolver(client)
+func (s *Service) defaultFetch(cipher *crypto.Cipher, client providers.HTTPDoer, runtime *script.Runtime) UsageFetcher {
+	resolver := providers.NewAdapterResolver(client).WithScriptAdapter(script.NewAdapter(runtime))
 	return func(ctx context.Context, sub model.Subscription) (providers.UsageResult, bool) {
 		if sub.Credentials == "" {
 			skip(sub, "no credentials", "")
@@ -110,7 +120,15 @@ func (s *Service) defaultFetch(cipher *crypto.Cipher, client providers.HTTPDoer)
 			skip(sub, "no handler", "")
 			return providers.UsageResult{}, false
 		}
-		resolved, resolvedOK := resolver.Resolve(provider, sub.PlanID, providers.CapabilityUsage)
+		target := providers.ScriptSubscription{
+			ID:               sub.ID,
+			Name:             sub.Name,
+			Provider:         sub.Provider,
+			ProviderCustom:   sub.ProviderCustom,
+			SubscriptionType: sub.SubscriptionType,
+			PlanID:           sub.PlanID,
+		}
+		resolved, resolvedOK := resolver.Resolve(provider, sub.PlanID, providers.CapabilityUsage, target)
 		if !resolvedOK || resolved.Usage == nil {
 			skip(sub, "no handler", "")
 			return providers.UsageResult{}, false

@@ -13,11 +13,23 @@ type AdapterResolver struct {
 	script  ScriptAdapter
 }
 
+// ScriptSubscription carries the subscription identity passed to a script
+// adapter (#54): the script receives it as its `subscription` argument.
+type ScriptSubscription struct {
+	ID               string
+	Name             string
+	Provider         string
+	ProviderCustom   string
+	SubscriptionType string
+	PlanID           string
+}
+
 // ScriptAdapter is the extension point for script-backed providers (#54). It
-// resolves the provider's own script into the usage/balance handler contracts.
+// resolves the provider's own script into the usage/balance handler contracts,
+// bound to the requesting subscription's identity.
 type ScriptAdapter interface {
-	UsageHandler(provider Provider, planID string) (UsageHandler, bool)
-	BalanceHandler(provider Provider, planID string) (BalanceHandler, bool)
+	UsageHandler(provider Provider, subscription ScriptSubscription) (UsageHandler, bool)
+	BalanceHandler(provider Provider, subscription ScriptSubscription) (BalanceHandler, bool)
 }
 
 // ResolvedAdapter carries the implementation resolved for one capability.
@@ -54,20 +66,21 @@ func (r *AdapterResolver) WithScriptAdapter(script ScriptAdapter) *AdapterResolv
 // for the given plan. ok=false means the capability is unsupported or its
 // declared adapter is not available (for example a script adapter before the
 // script runtime exists).
-func (r *AdapterResolver) Resolve(provider Provider, planID string, kind CapabilityKind) (ResolvedAdapter, bool) {
+func (r *AdapterResolver) Resolve(provider Provider, planID string, kind CapabilityKind, subscriptions ...ScriptSubscription) (ResolvedAdapter, bool) {
 	declaration := EffectiveCapability(provider, planID, kind)
 	if !declaration.Supported || declaration.Adapter == "" {
 		return ResolvedAdapter{}, false
 	}
+	target := scriptSubscriptionTarget(provider, planID, subscriptions)
 	switch kind {
 	case CapabilityUsage:
-		handler, ok := r.usageHandler(provider, planID, declaration.Adapter)
+		handler, ok := r.usageHandler(provider, planID, declaration.Adapter, target)
 		if !ok || handler == nil {
 			return ResolvedAdapter{}, false
 		}
 		return ResolvedAdapter{Kind: kind, Name: declaration.Adapter, Usage: handler}, true
 	case CapabilityBalance:
-		handler, ok := r.balanceHandler(provider, planID, declaration.Adapter)
+		handler, ok := r.balanceHandler(provider, planID, declaration.Adapter, target)
 		if !ok || handler == nil {
 			return ResolvedAdapter{}, false
 		}
@@ -99,23 +112,37 @@ func (r *AdapterResolver) Resolve(provider Provider, planID string, kind Capabil
 	return ResolvedAdapter{}, false
 }
 
-func (r *AdapterResolver) usageHandler(provider Provider, planID, adapter string) (UsageHandler, bool) {
+func scriptSubscriptionTarget(provider Provider, planID string, subscriptions []ScriptSubscription) ScriptSubscription {
+	var target ScriptSubscription
+	if len(subscriptions) > 0 {
+		target = subscriptions[0]
+	}
+	if target.Provider == "" {
+		target.Provider = provider.ID
+	}
+	if target.PlanID == "" {
+		target.PlanID = planID
+	}
+	return target
+}
+
+func (r *AdapterResolver) usageHandler(provider Provider, planID, adapter string, target ScriptSubscription) (UsageHandler, bool) {
 	if adapter == AdapterScript {
 		if r.script == nil {
 			return nil, false
 		}
-		return r.script.UsageHandler(provider, planID)
+		return r.script.UsageHandler(provider, target)
 	}
 	handler, ok := r.usage[adapter]
 	return handler, ok
 }
 
-func (r *AdapterResolver) balanceHandler(provider Provider, planID, adapter string) (BalanceHandler, bool) {
+func (r *AdapterResolver) balanceHandler(provider Provider, planID, adapter string, target ScriptSubscription) (BalanceHandler, bool) {
 	if adapter == AdapterScript {
 		if r.script == nil {
 			return nil, false
 		}
-		return r.script.BalanceHandler(provider, planID)
+		return r.script.BalanceHandler(provider, target)
 	}
 	handler, ok := r.balance[adapter]
 	return handler, ok
@@ -164,10 +191,10 @@ func HasBuiltinAdapter(kind CapabilityKind, name string) bool {
 	return false
 }
 
-// scriptAdapterAvailable reports whether a script adapter is registered. #53
-// ships no script runtime, so a "script" declaration is accepted for forward
-// compatibility but does not light up capability flags until #54 wires it.
-func scriptAdapterAvailable() bool { return false }
+// scriptAdapterAvailable reports whether a script adapter runtime is available.
+// #54 ships the embedded goja child-process runtime with the binary, so a
+// provider declaring the reserved "script" adapter lights up capability flags.
+func scriptAdapterAvailable() bool { return true }
 
 // capabilityAvailable reports whether a declaration resolves to an available
 // adapter. planID selects a plan-level models endpoint when needed.

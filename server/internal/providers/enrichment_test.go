@@ -43,15 +43,15 @@ func TestSupportsUsageQuery(t *testing.T) {
 			t.Error("SupportsUsageQuery with unregistered adapter = true, want false")
 		}
 	})
-	t.Run("script declaration without a script runtime → false", func(t *testing.T) {
+	t.Run("script declaration → true once the runtime exists", func(t *testing.T) {
 		provider := Provider{
 			ID: "scripted",
 			Capabilities: Capabilities{
 				Usage: CapabilityDeclaration{Supported: true, Adapter: AdapterScript},
 			},
 		}
-		if SupportsUsageQuery(provider) {
-			t.Error("SupportsUsageQuery(script) = true, want false before #54 wires the runtime")
+		if !SupportsUsageQuery(provider) {
+			t.Error("SupportsUsageQuery(script) = false, want true after #54 wires the runtime")
 		}
 	})
 }

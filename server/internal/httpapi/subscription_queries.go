@@ -11,6 +11,7 @@ import (
 
 	"ai-subscriptions/internal/model"
 	"ai-subscriptions/internal/providers"
+	"ai-subscriptions/internal/script"
 	"ai-subscriptions/internal/store"
 )
 
@@ -22,14 +23,41 @@ func (opts Options) providerHTTP() providers.HTTPDoer {
 	return providers.DefaultHTTPClient
 }
 
+// adapterResolver builds the query adapter resolver with the script runtime
+// attached (#54). Every usage/balance/models route and test connection goes
+// through it.
+func (opts Options) adapterResolver() *providers.AdapterResolver {
+	runtime := opts.Script
+	if runtime == nil {
+		runtime = script.New()
+	}
+	return providers.NewAdapterResolver(opts.providerHTTP()).WithScriptAdapter(script.NewAdapter(runtime))
+}
+
+func scriptTarget(sub model.Subscription) providers.ScriptSubscription {
+	return providers.ScriptSubscription{
+		ID:               sub.ID,
+		Name:             sub.Name,
+		Provider:         sub.Provider,
+		ProviderCustom:   sub.ProviderCustom,
+		SubscriptionType: sub.SubscriptionType,
+		PlanID:           sub.PlanID,
+	}
+}
+
 // queryTimeoutMessage maps a timed-out provider call onto the old stack's
-// AbortError branch (504 + "<kind> query timed out").
+// AbortError branch (504 + "<kind> query timed out"), or surfaces a script
+// runtime's explicit timeout message.
 func queryTimeoutMessage(err error, kind string) (string, bool) {
 	if err == nil {
 		return "", false
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return kind + " query timed out", true
+	}
+	var timeoutErr interface{ Timeout() bool }
+	if errors.As(err, &timeoutErr) && timeoutErr.Timeout() {
+		return err.Error(), true
 	}
 	return "", false
 }
@@ -74,8 +102,8 @@ func handleSubscriptionUsage(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Usage query not supported for %s", sub.Provider))
 			return
 		}
-		resolver := providers.NewAdapterResolver(opts.providerHTTP())
-		resolved, ok := resolver.Resolve(provider, sub.PlanID, providers.CapabilityUsage)
+		resolver := opts.adapterResolver()
+		resolved, ok := resolver.Resolve(provider, sub.PlanID, providers.CapabilityUsage, scriptTarget(*sub))
 		if !ok || resolved.Usage == nil {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Usage query not supported for %s", sub.Provider))
 			return
@@ -145,8 +173,8 @@ func handleSubscriptionBalance(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Balance query not supported for %s", sub.Provider))
 			return
 		}
-		resolver := providers.NewAdapterResolver(opts.providerHTTP())
-		resolved, ok := resolver.Resolve(provider, sub.PlanID, providers.CapabilityBalance)
+		resolver := opts.adapterResolver()
+		resolved, ok := resolver.Resolve(provider, sub.PlanID, providers.CapabilityBalance, scriptTarget(*sub))
 		if !ok || resolved.Balance == nil {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Balance query not supported for %s", sub.Provider))
 			return
@@ -207,8 +235,8 @@ func handleSubscriptionModels(opts Options) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Model query not supported for %s", sub.Provider))
 			return
 		}
-		resolver := providers.NewAdapterResolver(opts.providerHTTP())
-		resolvedAdapter, resolved := resolver.Resolve(provider, sub.PlanID, providers.CapabilityModels)
+		resolver := opts.adapterResolver()
+		resolvedAdapter, resolved := resolver.Resolve(provider, sub.PlanID, providers.CapabilityModels, scriptTarget(*sub))
 		if !resolved || resolvedAdapter.Models == nil {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Model query not supported for %s", sub.Provider))
 			return

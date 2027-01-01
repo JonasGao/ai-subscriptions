@@ -12,6 +12,8 @@ import type {
   ProviderReference,
   EnrichedProvider,
   UnregisteredProviderName,
+  ScriptDryRunInput,
+  ScriptDryRunResult,
 } from "./types";
 
 /** ApiError carries the server's error message verbatim. */
@@ -84,6 +86,10 @@ export interface ProviderCreateInput {
   credentialFields?: CredentialField[];
   capabilities?: Capabilities;
   modelsApiUrl?: string;
+  script?: string;
+  config?: Record<string, string>;
+  scriptTimeoutSeconds?: number;
+  scriptMemoryMiB?: number;
 }
 
 export interface ProviderUpdateInput {
@@ -95,6 +101,10 @@ export interface ProviderUpdateInput {
   credentialFields?: CredentialField[];
   capabilities?: Capabilities;
   modelsApiUrl?: string;
+  script?: string;
+  config?: Record<string, string>;
+  scriptTimeoutSeconds?: number;
+  scriptMemoryMiB?: number;
 }
 
 /** ProviderInUseError carries the records blocking a provider deletion. */
@@ -165,6 +175,21 @@ export async function updateProvider(
     throw new ApiError(message, res.status);
   }
   return (await res.json()) as EnrichedProvider;
+}
+
+/** dryRunProviderScript runs a provider script with temporary credentials (#54). */
+export function dryRunProviderScript(
+  id: string,
+  input: ScriptDryRunInput
+): Promise<ScriptDryRunResult> {
+  return requestJSON<ScriptDryRunResult>(
+    `/api/providers/${encodeURIComponent(id)}/script/dry-run`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    }
+  );
 }
 
 export function restoreProvider(id: string): Promise<Provider> {

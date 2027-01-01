@@ -55,6 +55,16 @@ type Provider struct {
 	// Capabilities declares the usage/balance/models query capabilities and the
 	// adapter bound to each enabled capability.
 	Capabilities Capabilities `json:"capabilities"`
+	// Script is the provider's script adapter source (#54). It must evaluate to
+	// a function (http, kind, subscription, provider) => result.
+	Script string `json:"script,omitempty"`
+	// Config holds user-defined string key/value pairs handed to the script as
+	// provider.config (#54), for example the site's base URL.
+	Config map[string]string `json:"config,omitempty"`
+	// ScriptTimeoutSeconds overrides the default script timeout (0 = default).
+	ScriptTimeoutSeconds int `json:"scriptTimeoutSeconds,omitempty"`
+	// ScriptMemoryMiB overrides the default script memory limit (0 = default).
+	ScriptMemoryMiB int `json:"scriptMemoryMiB,omitempty"`
 	// Enabled is false for a disabled provider: it stays resolvable for
 	// existing subscriptions and tools but is hidden from new-record options.
 	// Pointer + omitempty keeps the built-in seed file definition-only while

@@ -15,6 +15,7 @@ import (
 	"ai-subscriptions/internal/crypto"
 	"ai-subscriptions/internal/notify"
 	"ai-subscriptions/internal/providers"
+	"ai-subscriptions/internal/script"
 )
 
 const assetsNotBuiltHint = "web assets not built: run `make build`\n"
@@ -53,6 +54,9 @@ type Options struct {
 	// ProviderHTTP is the outbound client the live usage/balance/model queries
 	// go through. Nil means providers.DefaultHTTPClient (10s timeout).
 	ProviderHTTP providers.HTTPDoer
+	// Script is the shared script-adapter runtime (#54). Nil creates one per
+	// router (main wires one shared instance for HTTP + scheduler).
+	Script *script.Runtime
 	// Feishu serves the app-bot helpers (chat list, user lookup, test send).
 	// Nil falls back to the process-wide client.
 	Feishu FeishuService
@@ -66,6 +70,9 @@ type Options struct {
 
 // New builds the application router.
 func New(opts Options) http.Handler {
+	if opts.Script == nil {
+		opts.Script = script.New()
+	}
 	r := chi.NewRouter()
 
 	r.Route("/api", func(api chi.Router) {
@@ -90,6 +97,7 @@ func New(opts Options) http.Handler {
 			api.Delete("/providers/{id}", handleDeleteProvider(opts))
 			api.Post("/providers/{id}/restore", handleRestoreProvider(opts))
 		}
+		api.Post("/providers/{id}/script/dry-run", handleProviderScriptDryRun(opts))
 		api.Post("/test-connection", handleTestConnection(opts))
 		if opts.Data != nil {
 			api.Get("/subscriptions", handleListSubscriptions(opts))
