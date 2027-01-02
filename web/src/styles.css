@@ -4942,3 +4942,292 @@ button {
     line-height: 1.5;
   }
 }
+
+/* ---------- shared chrome & page controls: touch adaptation ---------- */
+
+/* Keep the desktop density above 947px. Tablets get larger hit areas without
+   changing their page structure; phones additionally reflow the toolbars. */
+@media (max-width: 947px) {
+  .main-shell-nav a,
+  .main-shell-icon-link,
+  .main-shell-actions > .theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+  .main-shell-actions > .theme-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .subscriptions-toolbar button,
+  .tools-header button,
+  .proxy-tab-actions button,
+  .proxy-toggle-all-details,
+  .filter-bar > button,
+  .notifications-header > button,
+  .notifications-threshold-row button {
+    min-height: 44px;
+  }
+  .subscription-search,
+  .category-filter select,
+  .proxy-filters select,
+  .notifications-threshold-row input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .status-filter label {
+    min-height: 44px;
+  }
+  .status-filter input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+  .notifications-back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* The visible status chip stays compact; its button supplies the hit area. */
+  .cell-status .status-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .subscriptions-page {
+    --tt-cols: 56px minmax(110px, 1.5fr) minmax(88px, 0.8fr) minmax(52px, 0.5fr)
+      minmax(54px, 0.5fr) minmax(190px, 1.5fr) minmax(110px, 1fr);
+  }
+  .cell-num .priority-drag-handle {
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 4px;
+  }
+}
+
+@media (min-width: 721px) and (max-width: 947px) {
+  .subscriptions-page {
+    --tt-cols: 56px minmax(110px, 1.5fr) minmax(88px, 0.8fr) minmax(52px, 0.5fr)
+      minmax(60px, 0.55fr) minmax(190px, 1.5fr) minmax(140px, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .main-shell-header {
+    position: relative;
+    z-index: 30;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+  }
+  .main-shell-title {
+    padding: 12px max(14px, env(safe-area-inset-right)) 12px
+      max(14px, env(safe-area-inset-left));
+  }
+  .main-shell-actions {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 0 max(12px, env(safe-area-inset-right)) 8px
+      max(12px, env(safe-area-inset-left));
+  }
+  .main-shell-nav {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .main-shell-nav a {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 10px 6px;
+    font-size: 0.8rem;
+    white-space: nowrap;
+  }
+  .main-shell-more {
+    position: relative;
+    flex: 0 0 70px;
+  }
+  .main-shell-more-trigger {
+    width: 70px;
+    min-height: 44px;
+    padding: 8px;
+    border: 1px solid rgba(242, 239, 230, 0.32);
+    border-radius: 0;
+    background: transparent;
+    color: var(--tt-on-ink);
+    font: inherit;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .main-shell-more-trigger:hover,
+  .main-shell-more-trigger[aria-expanded="true"] {
+    background: rgba(242, 239, 230, 0.12);
+  }
+  .main-shell-more-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    display: grid;
+    min-width: 200px;
+    border: 1px solid var(--tt-rule);
+    background: var(--tt-sheet);
+    color: var(--fg);
+    box-shadow: 0 8px 24px rgba(14, 20, 22, 0.2);
+  }
+  .main-shell-more-panel a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 8px 12px;
+    color: var(--fg);
+    font-size: 0.88rem;
+    text-decoration: none;
+  }
+  .main-shell-more-panel a[aria-current="page"] {
+    background: var(--tt-amber);
+    color: var(--tt-ink);
+    font-weight: 700;
+  }
+  .main-shell-more-panel .theme-toggle {
+    justify-content: flex-start;
+    width: 100%;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-top: 1px solid var(--tt-rule);
+    color: var(--fg);
+    font-size: 0.88rem;
+    gap: 8px;
+  }
+  .main-shell-more-panel a:hover,
+  .main-shell-more-panel .theme-toggle:hover {
+    background: color-mix(in srgb, var(--tt-sheet) 85%, var(--tt-rule));
+  }
+
+  .subscriptions-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+  .subscription-search {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+    padding: 8px 12px;
+  }
+  .subscriptions-toolbar button {
+    width: 100%;
+    font-size: 0.9rem;
+  }
+  .filter-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+  }
+  .category-filter {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .category-filter select {
+    width: 100%;
+    min-width: 0;
+  }
+  .status-filter {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: 0 12px;
+  }
+  .status-filter legend {
+    float: none;
+    width: 100%;
+    margin: 0 0 2px;
+  }
+  .status-filter label {
+    gap: 8px;
+  }
+  .filter-bar > button {
+    justify-self: start;
+  }
+  .quota-help summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding-block: 0;
+  }
+
+  .subscription-card {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+  }
+  .cell-num .priority-drag-handle {
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .proxy-heading {
+    align-items: flex-start;
+  }
+  .proxy-heading h1 {
+    font-size: 1.4rem;
+  }
+  .proxy-tab-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-basis: 100%;
+    width: 100%;
+    margin-left: 0;
+    gap: 8px;
+  }
+  .proxy-tab-actions button {
+    width: 100%;
+    font-size: 0.9rem;
+  }
+  .proxy-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .proxy-filters .proxy-field {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    min-width: 0;
+  }
+  .proxy-filters select {
+    width: 100%;
+    min-width: 0;
+  }
+  .proxy-toggle-all-details {
+    justify-self: start;
+  }
+
+  .notifications-header {
+    align-items: flex-start;
+  }
+  .notifications-header > div,
+  .notifications-header > button {
+    width: 100%;
+  }
+  .notifications-threshold-row {
+    max-width: none;
+  }
+  .notifications-threshold-row input {
+    width: 100%;
+    min-width: 0;
+  }
+  .notifications-threshold-row button {
+    min-width: 64px;
+  }
+
+  .tools-header button {
+    padding-inline: 14px;
+    font-size: 0.9rem;
+  }
+}
