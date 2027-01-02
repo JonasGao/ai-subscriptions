@@ -80,6 +80,17 @@ describe("ThemeToggle", () => {
     expect(button.getAttribute("title")).toBe("当前主题: dark");
   });
 
+  it("labels the current theme in the phone settings menu", () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, "light");
+    resetThemeStoreForTest();
+
+    render(() => <ThemeToggle showLabel />);
+    const button = screen.getByRole("button", {
+      name: "切换主题（当前: 浅色）",
+    });
+    expect(button.textContent).toContain("浅色");
+  });
+
   it("swaps the icon as the theme cycles", () => {
     window.localStorage.setItem(THEME_STORAGE_KEY, "light");
     resetThemeStoreForTest();

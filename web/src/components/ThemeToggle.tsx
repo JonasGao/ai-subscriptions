@@ -65,7 +65,7 @@ function ThemeIcon(props: { theme: Accessor<string> }) {
  * ThemeToggle cycles light → dark → system, mirroring the old stack's
  * components/ThemeToggle.tsx. The current choice is persisted by the store.
  */
-export const ThemeToggle: Component = () => {
+export const ThemeToggle: Component<{ showLabel?: boolean }> = (props) => {
   const store = themeStore();
 
   return (
@@ -77,6 +77,9 @@ export const ThemeToggle: Component = () => {
       aria-label={`切换主题（当前: ${THEME_TITLES[store.theme()]}）`}
     >
       <ThemeIcon theme={store.theme} />
+      <Show when={props.showLabel}>
+        <span>{THEME_TITLES[store.theme()]}</span>
+      </Show>
     </button>
   );
 };
