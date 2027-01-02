@@ -807,6 +807,292 @@ describe("ProvidersPage", () => {
     expect(putBody!.scriptMemoryMiB).toBe(48);
   });
 
+  it("inserts a script template that compiles and strips a trailing slash", async () => {
+    stubFetch(routes([makeProvider()]));
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "新建提供商" }));
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "插入脚本模板" })
+    );
+    const scriptInput = within(dialog).getByLabelText(
+      "脚本"
+    ) as HTMLTextAreaElement;
+
+    // The inserted script must keep the escaped regex: an unescaped `\/`
+    // inside the template literal turned the regex into a `//` comment.
+    expect(scriptInput.value).toContain('replace(/\\/$/, "")');
+    expect(scriptInput.value).not.toContain("replace(//$/");
+    // The template logs the quota request status so a first dry-run shows logs.
+    expect(scriptInput.value).toMatch(/console\.log\([^)]*status/);
+  });
+
+  it("lists custom providers before built-ins on phones without reordering desktop", async () => {
+    const providers = [
+      makeProvider({ id: "builtin-a", name: "内置一" }),
+      makeProvider({ id: "custom-a", name: "我的中转", isBuiltin: false }),
+      makeProvider({ id: "builtin-b", name: "内置二" }),
+      makeProvider({ id: "custom-b", name: "朋友合租", isBuiltin: false }),
+    ];
+    const setup = (phone: boolean) => {
+      stubFetch(routes(providers));
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: phone && query === "(max-width: 720px)",
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+      render(() => <ProvidersPage />);
+    };
+    const cardNames = () =>
+      Array.from(document.querySelectorAll(".provider-card h3")).map(
+        (heading) => heading.textContent
+      );
+
+    setup(true);
+    await waitFor(() => expect(screen.getByText("我的中转")).toBeTruthy());
+    // Custom providers come first on phones, built-ins keep their order.
+    expect(cardNames()).toEqual(["我的中转", "朋友合租", "内置一", "内置二"]);
+
+    cleanup();
+    setup(false);
+    await waitFor(() => expect(screen.getByText("内置一")).toBeTruthy());
+    // Desktop keeps the registry order untouched.
+    expect(cardNames()).toEqual(["内置一", "我的中转", "内置二", "朋友合租"]);
+  });
+
+  it("keeps credential and config inputs mounted while typing", async () => {
+    stubFetch(routes([makeProvider()]));
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "新建提供商" }));
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "添加凭据字段" })
+    );
+    const keyInput = within(dialog).getByLabelText(
+      "字段键"
+    ) as HTMLInputElement;
+    keyInput.focus();
+    fireEvent.input(keyInput, { target: { value: "user" } });
+    expect(within(dialog).getByLabelText("字段键")).toBe(keyInput);
+    expect(document.activeElement).toBe(keyInput);
+    fireEvent.input(keyInput, { target: { value: "username" } });
+    expect(keyInput.value).toBe("username");
+    expect(within(dialog).getByLabelText("字段键")).toBe(keyInput);
+
+    const labelInput = within(dialog).getByLabelText(
+      "字段标签"
+    ) as HTMLInputElement;
+    labelInput.focus();
+    fireEvent.input(labelInput, { target: { value: "用" } });
+    expect(within(dialog).getByLabelText("字段标签")).toBe(labelInput);
+    expect(document.activeElement).toBe(labelInput);
+    fireEvent.input(labelInput, { target: { value: "用户名" } });
+    expect(labelInput.value).toBe("用户名");
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "添加配置项" }));
+    const configKey = within(dialog).getByLabelText(
+      "配置键"
+    ) as HTMLInputElement;
+    configKey.focus();
+    fireEvent.input(configKey, { target: { value: "baseUrl" } });
+    expect(within(dialog).getByLabelText("配置键")).toBe(configKey);
+    expect(document.activeElement).toBe(configKey);
+    fireEvent.input(configKey, { target: { value: "baseUrl2" } });
+    expect(configKey.value).toBe("baseUrl2");
+    expect(within(dialog).getByLabelText("配置键")).toBe(configKey);
+  });
+
+  it("filters provider cards by name or id", async () => {
+    stubFetch(
+      routes(
+        [
+          makeProvider(),
+          makeProvider({ id: "relay", name: "我的中转", isBuiltin: false }),
+          makeProvider({ id: "deepseek", name: "DeepSeek" }),
+        ],
+        [{ name: "某中转站", count: 2 }]
+      )
+    );
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+
+    const filter = screen.getByLabelText("筛选提供商") as HTMLInputElement;
+    expect(filter.type).toBe("search");
+    fireEvent.input(filter, { target: { value: "中转" } });
+    expect(screen.getByText("我的中转")).toBeTruthy();
+    expect(screen.queryByText("Anthropic")).toBeNull();
+    expect(screen.queryByText("DeepSeek")).toBeNull();
+    // Unregistered names stay in their own section while the registry filters.
+    expect(screen.getByText("某中转站")).toBeTruthy();
+    expect(screen.getByText("1 / 3")).toBeTruthy();
+
+    fireEvent.input(filter, { target: { value: "DEEP" } });
+    expect(screen.getByText("DeepSeek")).toBeTruthy();
+    expect(screen.queryByText("我的中转")).toBeNull();
+
+    fireEvent.input(filter, { target: { value: "missing" } });
+    expect(screen.getByText("没有匹配的提供商。")).toBeTruthy();
+    expect(screen.queryByText("Anthropic")).toBeNull();
+
+    fireEvent.input(filter, { target: { value: "" } });
+    expect(screen.getByText("Anthropic")).toBeTruthy();
+    expect(screen.getByText("我的中转")).toBeTruthy();
+    expect(screen.queryByText("没有匹配的提供商。")).toBeNull();
+  });
+
+  it("toggles the mobile 更多 menu and closes it after an action", async () => {
+    const anthropic = makeProvider();
+    stubFetch({
+      ...routes([anthropic]),
+      "PUT /api/providers/anthropic": (init) => {
+        const updates = JSON.parse(String(init?.body));
+        return { body: { ...anthropic, ...updates } };
+      },
+    });
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+
+    const card = cardFor("Anthropic");
+    const more = within(card).getByRole("button", { name: "更多" });
+    const panel = card.querySelector(".provider-actions-panel") as HTMLElement;
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.classList.contains("provider-actions-panel-open")).toBe(false);
+
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(panel.classList.contains("provider-actions-panel-open")).toBe(true);
+
+    fireEvent.keyDown(more.parentElement as HTMLElement, { key: "Escape" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.classList.contains("provider-actions-panel-open")).toBe(false);
+
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(more);
+    fireEvent.click(within(card).getByRole("button", { name: "删除" }));
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.classList.contains("provider-actions-panel-open")).toBe(false);
+
+    fireEvent.click(more);
+    fireEvent.click(within(card).getByRole("button", { name: "停用" }));
+    await waitFor(() =>
+      expect(
+        within(cardFor("Anthropic")).getByRole("button", { name: "启用" })
+      ).toBeTruthy()
+    );
+    expect(
+      within(cardFor("Anthropic"))
+        .getByRole("button", { name: "更多" })
+        .getAttribute("aria-expanded")
+    ).toBe("false");
+  });
+
+  it("toggles provider card details from the 详情 button", async () => {
+    stubFetch(
+      routes([
+        makeProvider({
+          credentialFields: [
+            { key: "apiKey", label: "API Key", type: "password" },
+          ],
+          plans: [{ id: "pro", name: "Pro 方案" }],
+        }),
+      ])
+    );
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+
+    const card = cardFor("Anthropic");
+    const toggle = within(card).getByRole("button", { name: "详情" });
+    const details = card.querySelector(".provider-card-details") as HTMLElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBe(details.id);
+    expect(details.classList.contains("provider-card-details-open")).toBe(
+      false
+    );
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.textContent).toBe("收起");
+    expect(details.classList.contains("provider-card-details-open")).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toBe("详情");
+    expect(details.classList.contains("provider-card-details-open")).toBe(
+      false
+    );
+  });
+
+  it("collapses advanced provider settings and opens them when validation fails", async () => {
+    stubFetch(routes([makeProvider()]));
+    render(() => <ProvidersPage />);
+    await waitFor(() => expect(screen.getByText("Anthropic")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "新建提供商" }));
+    const dialog = screen.getByRole("dialog") as HTMLElement;
+
+    const toggle = within(dialog).getByRole("button", { name: /高级设置/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const advancedFields = Array.from(
+      dialog.querySelectorAll(".provider-advanced-field")
+    );
+    expect(advancedFields.length).toBeGreaterThan(0);
+    expect(
+      advancedFields.every((field) =>
+        field.classList.contains("provider-section-collapsed")
+      )
+    ).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      advancedFields.every(
+        (field) => !field.classList.contains("provider-section-collapsed")
+      )
+    ).toBe(true);
+    const timeoutInput = within(dialog).getByLabelText(
+      "脚本超时（秒）"
+    ) as HTMLInputElement;
+    fireEvent.input(timeoutInput, { target: { value: "15" } });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      advancedFields.every((field) =>
+        field.classList.contains("provider-section-collapsed")
+      )
+    ).toBe(true);
+    // Collapsing must keep entered values.
+    expect(timeoutInput.value).toBe("15");
+
+    fireEvent.input(within(dialog).getByLabelText("ID *"), {
+      target: { value: "my-relay" },
+    });
+    fireEvent.input(within(dialog).getByLabelText("名称 *"), {
+      target: { value: "我的中转" },
+    });
+    fireEvent.input(timeoutInput, { target: { value: "0" } });
+    fireEvent.submit(dialogForm());
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole("alert").textContent).toContain(
+        "脚本超时必须为正整数"
+      )
+    );
+    // The error's section springs open so the invalid field is reachable.
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      advancedFields.every(
+        (field) => !field.classList.contains("provider-section-collapsed")
+      )
+    ).toBe(true);
+  });
+
   it("dry-runs an unsaved script from the create dialog", async () => {
     const scriptText =
       "(http, kind, subscription, provider) => ({ weekly: null })";

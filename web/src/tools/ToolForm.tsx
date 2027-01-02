@@ -140,9 +140,9 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
 
   return (
     <Show when={props.open}>
-      <div class="dialog-backdrop" role="presentation">
+      <div class="dialog-backdrop form-dialog-backdrop" role="presentation">
         <div
-          class="dialog"
+          class="dialog form-dialog"
           role="dialog"
           aria-modal="true"
           tabindex="-1"

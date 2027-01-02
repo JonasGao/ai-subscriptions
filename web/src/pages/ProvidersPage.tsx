@@ -3,7 +3,18 @@
 // section come from /api/providers?includeDeleted=1 and
 // /api/providers/unregistered; management mutations go to the #52 endpoints.
 
-import { createSignal, For, onMount, Show, type Component } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Index,
+  onCleanup,
+  onMount,
+  Show,
+  type Component,
+} from "solid-js";
 import { CloseIcon } from "../components/icons.tsx";
 import { MainPageShell } from "../components/MainPageShell";
 import { createDialogFocus } from "../lib/dialogFocus";
@@ -52,7 +63,7 @@ export const SCRIPT_TEMPLATE = `// 脚本求值结果必须是一个函数：(ht
   if (!baseUrl) {
     throw new Error("请在提供商配置中填写 baseUrl（站点地址）");
   }
-  const root = baseUrl.replace(/\/$/, "");
+  const root = baseUrl.replace(/\\/$/, "");
 
   // 1. 登录：从 set-cookie 读取 cookie 并在后续请求带回。
   const login = http.request({
@@ -80,6 +91,7 @@ export const SCRIPT_TEMPLATE = `// 脚本求值结果必须是一个函数：(ht
       url: root + "/api/usage",
       headers: { cookie: cookieHeader },
     });
+    console.log("usage status=" + response.status);
     if (response.status < 200 || response.status >= 300) {
       throw new Error("用量查询失败，状态码 " + response.status);
     }
@@ -181,116 +193,231 @@ interface ProviderCardProps {
   onRestore: (provider: EnrichedProvider) => void;
 }
 
-const ProviderCard: Component<ProviderCardProps> = (props) => (
-  <article class="provider-card">
-    <header class="provider-card-header">
-      <div class="provider-title-row">
-        <h3>{props.provider.name}</h3>
-        <span class="provider-id">{props.provider.id}</span>
-        <span class="provider-badge provider-badge-outline">
-          {props.provider.isBuiltin ? "内置提供商" : "自定义提供商"}
-        </span>
-        <Show when={props.provider.deleted}>
-          <span class="provider-badge provider-badge-danger">已删除</span>
-        </Show>
-        <Show
-          when={!props.provider.deleted && props.provider.enabled === false}
-        >
-          <span class="provider-badge provider-badge-warn">已停用</span>
-        </Show>
-        <Show when={props.provider.supportsBalanceQuery}>
-          <span class="provider-badge provider-badge-success">
-            支持余额查询
-          </span>
-        </Show>
-        <Show when={props.provider.supportsUsageQuery}>
-          <span class="provider-badge provider-badge-secondary">
-            支持用量查询
-          </span>
-        </Show>
-        <Show when={props.provider.supportsModelsQuery}>
+const ProviderCard: Component<ProviderCardProps> = (props) => {
+  const [actionsOpen, setActionsOpen] = createSignal(false);
+  const [detailsOpen, setDetailsOpen] = createSignal(false);
+  let actionsMenu: HTMLDivElement | undefined;
+  let actionsPanel: HTMLDivElement | undefined;
+  let actionsTrigger: HTMLButtonElement | undefined;
+  const actionsMenuId = `provider-actions-${createUniqueId()}`;
+  const detailsId = `provider-details-${createUniqueId()}`;
+
+  const runMenuAction = (action: () => void) => {
+    actionsTrigger?.focus();
+    setActionsOpen(false);
+    action();
+  };
+
+  createEffect(() => {
+    if (!actionsOpen()) return;
+    if (actionsPanel && actionsTrigger) {
+      const triggerBounds = actionsTrigger.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - triggerBounds.bottom;
+      const needsSpace = actionsPanel.offsetHeight + 4 > spaceBelow;
+      actionsPanel.classList.toggle(
+        "opens-up",
+        needsSpace && triggerBounds.top > spaceBelow
+      );
+    }
+    const dismissOutside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !actionsMenu?.contains(event.target)
+      ) {
+        setActionsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", dismissOutside);
+    onCleanup(() =>
+      document.removeEventListener("pointerdown", dismissOutside)
+    );
+  });
+
+  return (
+    <article
+      class="provider-card"
+      classList={{ "provider-card-menu-open": actionsOpen() }}
+    >
+      <header class="provider-card-header">
+        <div class="provider-title-row">
+          <h3>{props.provider.name}</h3>
+          <span class="provider-id">{props.provider.id}</span>
           <span class="provider-badge provider-badge-outline">
-            支持模型查询
+            {props.provider.isBuiltin ? "内置提供商" : "自定义提供商"}
           </span>
+          <Show when={props.provider.deleted}>
+            <span class="provider-badge provider-badge-danger">已删除</span>
+          </Show>
+          <Show
+            when={!props.provider.deleted && props.provider.enabled === false}
+          >
+            <span class="provider-badge provider-badge-warn">已停用</span>
+          </Show>
+          <Show when={props.provider.supportsBalanceQuery}>
+            <span class="provider-badge provider-badge-success">
+              支持余额查询
+            </span>
+          </Show>
+          <Show when={props.provider.supportsUsageQuery}>
+            <span class="provider-badge provider-badge-secondary">
+              支持用量查询
+            </span>
+          </Show>
+          <Show when={props.provider.supportsModelsQuery}>
+            <span class="provider-badge provider-badge-outline">
+              支持模型查询
+            </span>
+          </Show>
+        </div>
+        <Show when={props.provider.description}>
+          <p class="provider-description">{props.provider.description}</p>
         </Show>
+      </header>
+
+      <div
+        class="provider-card-details"
+        classList={{ "provider-card-details-open": detailsOpen() }}
+        id={detailsId}
+      >
+        <p class="provider-meta">
+          {props.provider.subscriptionCount} 个订阅 · {props.provider.toolCount}{" "}
+          个工具
+        </p>
+        <p class="provider-types">
+          订阅类型：
+          {resolveSubscriptionTypes(props.provider)
+            .map((type) => SUBSCRIPTION_TYPE_LABELS[type] ?? type)
+            .join("、")}
+        </p>
+
+        <Show when={props.provider.website}>
+          <p class="provider-url provider-website">
+            <a
+              href={props.provider.website}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {props.provider.website}
+            </a>
+          </p>
+        </Show>
+
+        <UrlRow label="余额查询 API" url={props.provider.balanceApiUrl} />
+        <UrlRow label="用量查询 API" url={props.provider.usageApiUrl} />
+        <UrlRow label="模型查询 API" url={props.provider.modelsApiUrl} />
+
+        <Show when={props.provider.isBuiltin}>
+          <p class="provider-readonly-note">
+            凭据字段、订阅方案和查询能力由内置实现定义，只读展示。
+          </p>
+        </Show>
+
+        <CredentialFields fields={props.provider.credentialFields ?? []} />
+        <Plans plans={props.provider.plans ?? []} />
       </div>
-      <Show when={props.provider.description}>
-        <p class="provider-description">{props.provider.description}</p>
-      </Show>
-    </header>
 
-    <p class="provider-meta">
-      {props.provider.subscriptionCount} 个订阅 · {props.provider.toolCount}{" "}
-      个工具
-    </p>
-    <p class="provider-types">
-      订阅类型：
-      {resolveSubscriptionTypes(props.provider)
-        .map((type) => SUBSCRIPTION_TYPE_LABELS[type] ?? type)
-        .join("、")}
-    </p>
-
-    <Show when={props.provider.website}>
-      <p class="provider-url provider-website">
-        <a
-          href={props.provider.website}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {props.provider.website}
-        </a>
-      </p>
-    </Show>
-
-    <UrlRow label="余额查询 API" url={props.provider.balanceApiUrl} />
-    <UrlRow label="用量查询 API" url={props.provider.usageApiUrl} />
-    <UrlRow label="模型查询 API" url={props.provider.modelsApiUrl} />
-
-    <Show when={props.provider.isBuiltin}>
-      <p class="provider-readonly-note">
-        凭据字段、订阅方案和查询能力由内置实现定义，只读展示。
-      </p>
-    </Show>
-
-    <CredentialFields fields={props.provider.credentialFields ?? []} />
-    <Plans plans={props.provider.plans ?? []} />
-
-    <div class="provider-card-actions">
-      <Show when={!props.provider.deleted}>
+      <div class="provider-card-actions">
+        <Show when={!props.provider.deleted}>
+          <button
+            type="button"
+            class="ghost"
+            onClick={() => props.onEdit(props.provider)}
+          >
+            编辑
+          </button>
+          <div
+            class="provider-actions-menu"
+            ref={actionsMenu}
+            on:focusout={(event) => {
+              // Mobile browsers can blur the trigger with relatedTarget=null
+              // right before the tapped item's click; only close when focus
+              // lands on a concrete element outside the menu.
+              const next = event.relatedTarget;
+              if (next instanceof Node && !event.currentTarget.contains(next)) {
+                setActionsOpen(false);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && actionsOpen()) {
+                event.preventDefault();
+                actionsTrigger?.focus();
+                setActionsOpen(false);
+              }
+            }}
+          >
+            <button
+              ref={actionsTrigger}
+              type="button"
+              class="ghost provider-more-toggle"
+              aria-expanded={actionsOpen()}
+              aria-controls={actionsMenuId}
+              onClick={() => {
+                actionsTrigger?.focus();
+                setActionsOpen((open) => !open);
+              }}
+            >
+              更多
+            </button>
+            <div
+              ref={actionsPanel}
+              class="provider-actions-panel"
+              classList={{ "provider-actions-panel-open": actionsOpen() }}
+              id={actionsMenuId}
+            >
+              <button
+                type="button"
+                class="ghost"
+                onClick={() =>
+                  runMenuAction(() => props.onToggle(props.provider))
+                }
+              >
+                {props.provider.enabled === false ? "启用" : "停用"}
+              </button>
+              <button
+                type="button"
+                class="danger"
+                onClick={() =>
+                  runMenuAction(() => props.onDelete(props.provider))
+                }
+              >
+                删除
+              </button>
+              <Show when={props.provider.isBuiltin}>
+                <button
+                  type="button"
+                  class="ghost"
+                  onClick={() =>
+                    runMenuAction(() => props.onRestore(props.provider))
+                  }
+                >
+                  恢复默认
+                </button>
+              </Show>
+            </div>
+          </div>
+        </Show>
+        <Show when={props.provider.deleted}>
+          <button
+            type="button"
+            class="ghost"
+            onClick={() => props.onRestore(props.provider)}
+          >
+            恢复默认
+          </button>
+        </Show>
         <button
           type="button"
-          class="ghost"
-          onClick={() => props.onEdit(props.provider)}
+          class="ghost provider-details-toggle"
+          aria-expanded={detailsOpen()}
+          aria-controls={detailsId}
+          onClick={() => setDetailsOpen((open) => !open)}
         >
-          编辑
+          {detailsOpen() ? "收起" : "详情"}
         </button>
-        <button
-          type="button"
-          class="ghost"
-          onClick={() => props.onToggle(props.provider)}
-        >
-          {props.provider.enabled === false ? "启用" : "停用"}
-        </button>
-        <button
-          type="button"
-          class="danger"
-          onClick={() => props.onDelete(props.provider)}
-        >
-          删除
-        </button>
-      </Show>
-      <Show when={props.provider.isBuiltin}>
-        <button
-          type="button"
-          class="ghost"
-          onClick={() => props.onRestore(props.provider)}
-        >
-          恢复默认
-        </button>
-      </Show>
-    </div>
-  </article>
-);
+      </div>
+    </article>
+  );
+};
 
 interface ProviderFormValues {
   id: string;
@@ -398,6 +525,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
   const [dryRunLogs, setDryRunLogs] = createSignal<string[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   const [submitting, setSubmitting] = createSignal(false);
+  const [advancedOpen, setAdvancedOpen] = createSignal(false);
   let dryRunVersion = 0;
 
   const dialogFocus = createDialogFocus(() => props.onClose());
@@ -594,11 +722,13 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
     if (!isBuiltin()) {
       const timeoutSeconds = parseOptionalPositiveInt(formScriptTimeout());
       if (timeoutSeconds === null) {
+        setAdvancedOpen(true);
         setError("脚本超时必须为正整数（秒）");
         return;
       }
       const memoryMiB = parseOptionalPositiveInt(formScriptMemory());
       if (memoryMiB === null) {
+        setAdvancedOpen(true);
         setError("脚本内存上限必须为正整数（MiB）");
         return;
       }
@@ -647,9 +777,9 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
   };
 
   return (
-    <div class="dialog-backdrop" role="presentation">
+    <div class="dialog-backdrop form-dialog-backdrop" role="presentation">
       <div
-        class="dialog"
+        class="dialog form-dialog provider-form-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={mode === "create" ? "新建提供商" : "编辑提供商"}
@@ -657,14 +787,19 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
         ref={dialogFocus.ref}
         onKeyDown={dialogFocus.onKeyDown}
       >
-        <h2>{mode === "create" ? "新建提供商" : "编辑提供商"}</h2>
+        <div class="provider-dialog-header">
+          <h2>{mode === "create" ? "新建提供商" : "编辑提供商"}</h2>
+        </div>
         <Show when={mode === "edit" && editingProvider}>
           <p class="provider-id">ID：{editingProvider?.id}</p>
         </Show>
         <form onSubmit={(event) => void handleSubmit(event)} autocomplete="off">
           <div class="form-grid">
+            <h3 class="provider-section-title provider-section-title-basic">
+              基本信息
+            </h3>
             <Show when={mode === "create"}>
-              <label for="provider-id">
+              <label for="provider-id" class="provider-basic-field">
                 <span>ID *</span>
                 <input
                   id="provider-id"
@@ -676,7 +811,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 />
               </label>
             </Show>
-            <label for="provider-name">
+            <label for="provider-name" class="provider-basic-field">
               <span>名称 *</span>
               <input
                 id="provider-name"
@@ -687,7 +822,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 autocomplete="off"
               />
             </label>
-            <label for="provider-description">
+            <label for="provider-description" class="provider-basic-field">
               <span>描述</span>
               <input
                 id="provider-description"
@@ -699,7 +834,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 autocomplete="off"
               />
             </label>
-            <label for="provider-website">
+            <label for="provider-website" class="provider-basic-field">
               <span>网站</span>
               <input
                 id="provider-website"
@@ -710,7 +845,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
               />
             </label>
 
-            <div class="form-field-wide">
+            <div class="form-field-wide provider-basic-field">
               <span class="form-label">订阅类型 *</span>
               <div class="checkbox-row">
                 <For each={ALL_SUBSCRIPTION_TYPES}>
@@ -734,13 +869,19 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
             </div>
 
             <Show when={isBuiltin()}>
-              <p class="provider-readonly-note form-field-wide">
+              <h3 class="provider-section-title provider-section-title-readonly">
+                只读声明
+              </h3>
+              <p class="provider-readonly-note form-field-wide provider-readonly-field">
                 凭据字段、订阅方案和查询能力由内置实现定义，只读展示。
               </p>
             </Show>
 
             <Show when={!isBuiltin()}>
-              <div class="form-field-wide">
+              <h3 class="provider-section-title provider-section-title-capabilities">
+                查询能力
+              </h3>
+              <div class="form-field-wide provider-capabilities-field">
                 <span class="form-label">查询能力</span>
                 <div class="checkbox-row">
                   <label class="checkbox-chip">
@@ -769,20 +910,84 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 </p>
               </div>
 
-              <label for="provider-models-url" class="form-field-wide">
-                <span>模型查询 API（OpenAI 兼容）</span>
-                <input
-                  id="provider-models-url"
-                  value={formModelsApiUrl()}
-                  onInput={(event) =>
-                    setFormModelsApiUrl(event.currentTarget.value)
-                  }
-                  placeholder="https://example.com/v1/models"
-                  autocomplete="off"
-                />
-              </label>
+              <h3 class="provider-section-title provider-section-title-credentials">
+                凭据字段
+              </h3>
+              <div class="form-field-wide provider-credential-editor provider-credential-field">
+                <div class="form-label-row">
+                  <span class="form-label">凭据字段</span>
+                  <button
+                    type="button"
+                    class="ghost"
+                    onClick={addCredentialField}
+                  >
+                    添加凭据字段
+                  </button>
+                </div>
+                <Index each={formCredentialFields()}>
+                  {(field, index) => (
+                    <div class="provider-credential-row">
+                      <input
+                        aria-label="字段键"
+                        placeholder="字段键"
+                        value={field().key}
+                        onInput={(event) =>
+                          updateCredentialField(index, {
+                            key: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <input
+                        aria-label="字段标签"
+                        placeholder="字段标签"
+                        value={field().label}
+                        onInput={(event) =>
+                          updateCredentialField(index, {
+                            label: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <select
+                        aria-label="字段类型"
+                        value={field().type}
+                        onChange={(event) =>
+                          updateCredentialField(index, {
+                            type: event.currentTarget.value as
+                              "text" | "password",
+                          })
+                        }
+                      >
+                        <option value="text">文本</option>
+                        <option value="password">密码</option>
+                      </select>
+                      <label class="checkbox-chip">
+                        <input
+                          type="checkbox"
+                          checked={field().required === true}
+                          onChange={(event) =>
+                            updateCredentialField(index, {
+                              required: event.currentTarget.checked,
+                            })
+                          }
+                        />
+                        必填
+                      </label>
+                      <button
+                        type="button"
+                        class="ghost"
+                        onClick={() => removeCredentialField(index)}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  )}
+                </Index>
+              </div>
 
-              <div class="form-field-wide provider-script-editor">
+              <h3 class="provider-section-title provider-section-title-script">
+                脚本与试运行
+              </h3>
+              <div class="form-field-wide provider-script-editor provider-script-field">
                 <div class="form-label-row">
                   <label for="provider-script">
                     <span>脚本</span>
@@ -810,153 +1015,7 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                 </p>
               </div>
 
-              <div class="form-field-wide provider-config-editor">
-                <div class="form-label-row">
-                  <span class="form-label">提供商配置</span>
-                  <button type="button" class="ghost" onClick={addConfigEntry}>
-                    添加配置项
-                  </button>
-                </div>
-                <p class="form-hint">
-                  以字符串键值对传给脚本的 provider.config，例如站点地址
-                  baseUrl。
-                </p>
-                <For each={formConfig()}>
-                  {(entry, index) => (
-                    <div class="provider-config-row">
-                      <input
-                        aria-label="配置键"
-                        placeholder="配置键"
-                        value={entry.key}
-                        onInput={(event) =>
-                          updateConfigEntry(index(), {
-                            key: event.currentTarget.value,
-                          })
-                        }
-                      />
-                      <input
-                        aria-label="配置值"
-                        placeholder="配置值"
-                        value={entry.value}
-                        onInput={(event) =>
-                          updateConfigEntry(index(), {
-                            value: event.currentTarget.value,
-                          })
-                        }
-                      />
-                      <button
-                        type="button"
-                        class="ghost"
-                        onClick={() => removeConfigEntry(index())}
-                      >
-                        删除
-                      </button>
-                    </div>
-                  )}
-                </For>
-              </div>
-
-              <label for="provider-script-timeout">
-                <span>脚本超时（秒）</span>
-                <input
-                  id="provider-script-timeout"
-                  type="number"
-                  min="1"
-                  max="300"
-                  placeholder="默认 30"
-                  value={formScriptTimeout()}
-                  onInput={(event) =>
-                    setFormScriptTimeout(event.currentTarget.value)
-                  }
-                />
-              </label>
-              <label for="provider-script-memory">
-                <span>脚本内存上限（MiB）</span>
-                <input
-                  id="provider-script-memory"
-                  type="number"
-                  min="16"
-                  max="512"
-                  placeholder="默认 64"
-                  value={formScriptMemory()}
-                  onInput={(event) =>
-                    setFormScriptMemory(event.currentTarget.value)
-                  }
-                />
-              </label>
-
-              <div class="form-field-wide provider-credential-editor">
-                <div class="form-label-row">
-                  <span class="form-label">凭据字段</span>
-                  <button
-                    type="button"
-                    class="ghost"
-                    onClick={addCredentialField}
-                  >
-                    添加凭据字段
-                  </button>
-                </div>
-                <For each={formCredentialFields()}>
-                  {(field, index) => (
-                    <div class="provider-credential-row">
-                      <input
-                        aria-label="字段键"
-                        placeholder="字段键"
-                        value={field.key}
-                        onInput={(event) =>
-                          updateCredentialField(index(), {
-                            key: event.currentTarget.value,
-                          })
-                        }
-                      />
-                      <input
-                        aria-label="字段标签"
-                        placeholder="字段标签"
-                        value={field.label}
-                        onInput={(event) =>
-                          updateCredentialField(index(), {
-                            label: event.currentTarget.value,
-                          })
-                        }
-                      />
-                      <select
-                        aria-label="字段类型"
-                        value={field.type}
-                        onChange={(event) =>
-                          updateCredentialField(index(), {
-                            type: event.currentTarget.value as
-                              "text" | "password",
-                          })
-                        }
-                      >
-                        <option value="text">文本</option>
-                        <option value="password">密码</option>
-                      </select>
-                      <label class="checkbox-chip">
-                        <input
-                          type="checkbox"
-                          checked={field.required === true}
-                          onChange={(event) =>
-                            updateCredentialField(index(), {
-                              required: event.currentTarget.checked,
-                            })
-                          }
-                        />
-                        必填
-                      </label>
-                      <button
-                        type="button"
-                        class="ghost"
-                        onClick={() => removeCredentialField(index())}
-                      >
-                        删除
-                      </button>
-                    </div>
-                  )}
-                </For>
-              </div>
-
-              <div class="form-field-wide script-dry-run">
+              <div class="form-field-wide script-dry-run provider-dryrun-field">
                 <h3>试运行</h3>
                 <p class="form-hint">
                   临时填写凭据试运行当前编辑器里的脚本与提供商配置；凭据不会保存。
@@ -1033,6 +1092,120 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
                   </Show>
                 </div>
               </div>
+
+              <button
+                type="button"
+                class="provider-section-toggle provider-advanced-toggle"
+                aria-expanded={advancedOpen()}
+                aria-controls="provider-models-url"
+                onClick={() => setAdvancedOpen((open) => !open)}
+              >
+                <span>高级设置</span>
+                <span aria-hidden="true">{advancedOpen() ? "▾" : "▸"}</span>
+              </button>
+
+              <label
+                for="provider-models-url"
+                class="form-field-wide provider-advanced-field provider-advanced-models"
+                classList={{ "provider-section-collapsed": !advancedOpen() }}
+              >
+                <span>模型查询 API（OpenAI 兼容）</span>
+                <input
+                  id="provider-models-url"
+                  value={formModelsApiUrl()}
+                  onInput={(event) =>
+                    setFormModelsApiUrl(event.currentTarget.value)
+                  }
+                  placeholder="https://example.com/v1/models"
+                  autocomplete="off"
+                />
+              </label>
+
+              <label
+                for="provider-script-timeout"
+                class="provider-advanced-field provider-advanced-timeout"
+                classList={{ "provider-section-collapsed": !advancedOpen() }}
+              >
+                <span>脚本超时（秒）</span>
+                <input
+                  id="provider-script-timeout"
+                  type="number"
+                  min="1"
+                  max="300"
+                  placeholder="默认 30"
+                  value={formScriptTimeout()}
+                  onInput={(event) =>
+                    setFormScriptTimeout(event.currentTarget.value)
+                  }
+                />
+              </label>
+              <label
+                for="provider-script-memory"
+                class="provider-advanced-field provider-advanced-memory"
+                classList={{ "provider-section-collapsed": !advancedOpen() }}
+              >
+                <span>脚本内存上限（MiB）</span>
+                <input
+                  id="provider-script-memory"
+                  type="number"
+                  min="16"
+                  max="512"
+                  placeholder="默认 64"
+                  value={formScriptMemory()}
+                  onInput={(event) =>
+                    setFormScriptMemory(event.currentTarget.value)
+                  }
+                />
+              </label>
+
+              <div
+                class="form-field-wide provider-config-editor provider-advanced-field provider-advanced-config"
+                classList={{ "provider-section-collapsed": !advancedOpen() }}
+              >
+                <div class="form-label-row">
+                  <span class="form-label">提供商配置</span>
+                  <button type="button" class="ghost" onClick={addConfigEntry}>
+                    添加配置项
+                  </button>
+                </div>
+                <p class="form-hint">
+                  以字符串键值对传给脚本的 provider.config，例如站点地址
+                  baseUrl。
+                </p>
+                <Index each={formConfig()}>
+                  {(entry, index) => (
+                    <div class="provider-config-row">
+                      <input
+                        aria-label="配置键"
+                        placeholder="配置键"
+                        value={entry().key}
+                        onInput={(event) =>
+                          updateConfigEntry(index, {
+                            key: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <input
+                        aria-label="配置值"
+                        placeholder="配置值"
+                        value={entry().value}
+                        onInput={(event) =>
+                          updateConfigEntry(index, {
+                            value: event.currentTarget.value,
+                          })
+                        }
+                      />
+                      <button
+                        type="button"
+                        class="ghost"
+                        onClick={() => removeConfigEntry(index)}
+                      >
+                        删除
+                      </button>
+                    </div>
+                  )}
+                </Index>
+              </div>
             </Show>
           </div>
           <Show when={error()}>
@@ -1049,6 +1222,14 @@ const ProviderFormDialog: Component<ProviderFormDialogProps> = (props) => {
             </button>
           </div>
         </form>
+        <button
+          type="button"
+          class="provider-dialog-close"
+          aria-label="关闭"
+          onClick={() => props.onClose()}
+        >
+          <CloseIcon size={18} />
+        </button>
       </div>
     </div>
   );
@@ -1077,6 +1258,47 @@ export const ProvidersPage: Component = () => {
     createSignal<DeleteConflict | null>(null);
   const [dialog, setDialog] = createSignal<DialogState | null>(null);
   const [busyID, setBusyID] = createSignal<string | null>(null);
+  const [filterQuery, setFilterQuery] = createSignal("");
+  const [isPhone, setIsPhone] = createSignal(false);
+
+  onMount(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+    const query = window.matchMedia("(max-width: 720px)");
+    const update = () => setIsPhone(query.matches);
+    update();
+    if (typeof query.addEventListener === "function") {
+      query.addEventListener("change", update);
+      onCleanup(() => query.removeEventListener("change", update));
+    } else if (typeof query.addListener === "function") {
+      query.addListener(update);
+      onCleanup(() => query.removeListener(update));
+    }
+  });
+
+  const filteredProviders = createMemo(() => {
+    const query = filterQuery().trim().toLowerCase();
+    const list = providers() ?? [];
+    const matched = query
+      ? list.filter(
+          (provider) =>
+            provider.name.toLowerCase().includes(query) ||
+            provider.id.toLowerCase().includes(query)
+        )
+      : list;
+    if (!isPhone()) return matched;
+    // On phones the user's own providers come first so they do not sit below
+    // every built-in; the DOM order matches the visible order for keyboard and
+    // screen-reader users. Built-ins keep their relative order.
+    return [
+      ...matched.filter((provider) => provider.isBuiltin !== true),
+      ...matched.filter((provider) => provider.isBuiltin === true),
+    ];
+  });
 
   const message = (value: unknown, fallback: string) =>
     value instanceof Error ? value.message : fallback;
@@ -1262,7 +1484,11 @@ export const ProvidersPage: Component = () => {
             <h2>提供商管理</h2>
             <p class="tagline">管理内置提供商和自定义提供商</p>
           </div>
-          <button type="button" onClick={() => openCreate("")}>
+          <button
+            type="button"
+            class="providers-create-button"
+            onClick={() => openCreate("")}
+          >
             新建提供商
           </button>
         </header>
@@ -1328,19 +1554,40 @@ export const ProvidersPage: Component = () => {
             }
           >
             {(registry) => (
-              <section class="provider-grid" aria-label="提供商列表">
-                <For each={registry()}>
-                  {(provider) => (
-                    <ProviderCard
-                      provider={provider}
-                      onEdit={openEdit}
-                      onToggle={(item) => void handleToggle(item)}
-                      onDelete={(item) => void handleDelete(item)}
-                      onRestore={(item) => void handleRestore(item)}
-                    />
-                  )}
-                </For>
-              </section>
+              <>
+                <div class="providers-filter">
+                  <input
+                    type="search"
+                    aria-label="筛选提供商"
+                    placeholder="按名称或 ID 筛选提供商"
+                    value={filterQuery()}
+                    onInput={(event) =>
+                      setFilterQuery(event.currentTarget.value)
+                    }
+                  />
+                  <span class="providers-filter-count" role="status">
+                    {filteredProviders().length} / {registry().length}
+                  </span>
+                </div>
+                <Show
+                  when={filteredProviders().length > 0}
+                  fallback={<p class="providers-empty">没有匹配的提供商。</p>}
+                >
+                  <section class="provider-grid" aria-label="提供商列表">
+                    <For each={filteredProviders()}>
+                      {(provider) => (
+                        <ProviderCard
+                          provider={provider}
+                          onEdit={openEdit}
+                          onToggle={(item) => void handleToggle(item)}
+                          onDelete={(item) => void handleDelete(item)}
+                          onRestore={(item) => void handleRestore(item)}
+                        />
+                      )}
+                    </For>
+                  </section>
+                </Show>
+              </>
             )}
           </Show>
 

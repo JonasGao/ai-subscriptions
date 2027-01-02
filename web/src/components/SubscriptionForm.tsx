@@ -304,9 +304,9 @@ export const SubscriptionForm: Component<SubscriptionFormProps> = (props) => {
   };
 
   return (
-    <div class="dialog-backdrop" role="presentation">
+    <div class="dialog-backdrop form-dialog-backdrop" role="presentation">
       <div
-        class="dialog"
+        class="dialog form-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={props.subscription ? "编辑订阅" : "添加订阅"}

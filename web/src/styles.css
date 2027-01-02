@@ -4314,3 +4314,631 @@ button {
     padding: 6px;
   }
 }
+
+/* ---------- provider management & form dialogs: mobile adaptation ---------- */
+
+/* Phone-only controls stay in the DOM so tests and desktop markup match the
+   original layout: hidden on wide screens, display: contents for wrappers. */
+.providers-filter,
+.providers-empty,
+.provider-more-toggle,
+.provider-details-toggle,
+.provider-section-title,
+.provider-section-toggle,
+.provider-dialog-close {
+  display: none;
+}
+
+.provider-card-details,
+.provider-actions-menu,
+.provider-actions-panel,
+.provider-dialog-header {
+  display: contents;
+}
+
+/* Restore the original desktop grid order after grouping the provider form
+   into phone-friendly sections. Hidden section titles do not participate. */
+@media (min-width: 721px) {
+  .provider-form-dialog .form-grid > label[for="provider-id"] {
+    order: 1;
+  }
+  .provider-form-dialog .form-grid > label[for="provider-name"] {
+    order: 2;
+  }
+  .provider-form-dialog .form-grid > label[for="provider-description"] {
+    order: 3;
+  }
+  .provider-form-dialog .form-grid > label[for="provider-website"] {
+    order: 4;
+  }
+  .provider-form-dialog .form-grid > div.provider-basic-field {
+    order: 5;
+  }
+  .provider-form-dialog .form-grid > .provider-readonly-field {
+    order: 6;
+  }
+  .provider-form-dialog .form-grid > .provider-capabilities-field {
+    order: 7;
+  }
+  .provider-form-dialog .form-grid > label[for="provider-models-url"] {
+    order: 8;
+  }
+  .provider-form-dialog .form-grid > .provider-script-field {
+    order: 9;
+  }
+  .provider-form-dialog .form-grid > .provider-advanced-config {
+    order: 10;
+  }
+  .provider-form-dialog .form-grid > label[for="provider-script-timeout"] {
+    order: 11;
+  }
+  .provider-form-dialog .form-grid > label[for="provider-script-memory"] {
+    order: 12;
+  }
+  .provider-form-dialog .form-grid > .provider-credential-field {
+    order: 13;
+  }
+  .provider-form-dialog .form-grid > .provider-dryrun-field {
+    order: 14;
+  }
+}
+
+@media (max-width: 947px) {
+  /* Long forms scroll inside the dialog while their actions stay on screen. */
+  .form-dialog {
+    display: flex;
+    flex-direction: column;
+    max-height: 90dvh;
+    overflow: hidden;
+  }
+  .form-dialog > form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .form-dialog > form > .form-grid {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .form-dialog > form > .form-error,
+  .form-dialog > form > .form-actions {
+    flex: none;
+  }
+
+  /* 16px inputs stop iOS zooming on focus; touch targets are at least 44px. */
+  .form-dialog .form-grid label,
+  .form-dialog .form-field-wide,
+  .form-dialog .form-label {
+    font-size: 0.85rem;
+    letter-spacing: 0.02em;
+  }
+  .form-dialog .form-hint {
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+  .form-dialog .form-grid input,
+  .form-dialog .form-grid select,
+  .form-dialog .form-grid textarea,
+  .form-dialog .provider-script-editor textarea,
+  .form-dialog .provider-config-row input,
+  .form-dialog .provider-credential-row input {
+    font-size: 16px;
+  }
+  .form-dialog .form-grid input:not([type="checkbox"]):not([type="radio"]),
+  .form-dialog .form-grid select,
+  .form-dialog .form-grid textarea,
+  .form-dialog .provider-config-row input,
+  .form-dialog .provider-credential-row input {
+    min-height: 44px;
+  }
+  .form-dialog .provider-script-editor textarea {
+    min-height: 14rem;
+    line-height: 1.5;
+  }
+  .form-dialog .form-grid button {
+    min-height: 44px;
+  }
+  .form-dialog .form-grid button.ghost,
+  .form-dialog .credentials-test-button {
+    padding: 8px 12px;
+    font-size: 0.85rem;
+  }
+  .form-dialog .credentials-toggle {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  .form-dialog .checkbox-chip {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
+    background: color-mix(in srgb, var(--bg) 96%, var(--fg) 4%);
+    color: var(--fg);
+    font-size: 0.9rem;
+    letter-spacing: 0;
+  }
+  .form-dialog .checkbox-chip input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex: none;
+  }
+  .form-dialog > form > .form-actions button {
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 0.9rem;
+  }
+
+  .providers-filter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .providers-filter input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--tt-rule);
+    border-radius: 0;
+    background: var(--tt-sheet);
+    color: var(--fg);
+    font: inherit;
+    font-size: 16px;
+  }
+  .providers-filter-count {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .providers-empty {
+    display: block;
+    margin: 0;
+    padding: 24px 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    text-align: center;
+  }
+
+  .providers-header button,
+  .provider-card-actions button,
+  .provider-more-toggle,
+  .provider-details-toggle,
+  .unregistered-actions button {
+    min-height: 44px;
+  }
+  .providers-header button {
+    padding: 10px 14px;
+    font-size: 0.9rem;
+  }
+  .provider-card-actions button,
+  .unregistered-actions button {
+    padding: 8px 12px;
+    font-size: 0.88rem;
+  }
+  /* Card URL links keep their inline look while getting a 44px tap area. */
+  .provider-card .provider-url a {
+    display: inline-block;
+    min-height: 44px;
+    padding-block: 13px;
+    line-height: 1.4;
+    vertical-align: middle;
+  }
+}
+
+@media (min-width: 721px) and (max-width: 947px) {
+  /* Tablet subscription cards: widen the action column slightly so the
+     capability query buttons stay tappable in two rows; wrap as a fallback
+     instead of widening the row. */
+  .subscriptions-page {
+    --tt-cols: 40px minmax(110px, 1.5fr) minmax(88px, 0.8fr) minmax(52px, 0.5fr)
+      minmax(60px, 0.55fr) minmax(190px, 1.5fr) minmax(140px, 1fr);
+  }
+  .cell-status .status-badge {
+    white-space: nowrap;
+  }
+  .cell-actions button {
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+  }
+  .cell-actions .subscription-action-line {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+
+@media (max-width: 720px) {
+  .providers-page {
+    padding: 16px max(14px, env(safe-area-inset-right))
+      calc(88px + env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
+  }
+  .providers-header {
+    align-items: flex-start;
+  }
+  .providers-header h2 {
+    font-size: 1.35rem;
+  }
+  .providers-header .tagline {
+    font-size: 0.85rem;
+  }
+  /* The create action stays within thumb reach while scrolling the list. */
+  .providers-header button.providers-create-button {
+    position: fixed;
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 20;
+    width: auto;
+    min-height: 48px;
+    padding: 12px 16px;
+    font-size: 0.95rem;
+    box-shadow: 0 6px 20px rgba(14, 20, 22, 0.28);
+  }
+
+  /* Compact provider cards: identity and state stay visible, details collapse
+     behind 详情, secondary/destructive actions behind 更多. */
+  .provider-card {
+    position: relative;
+    gap: 0.55rem;
+    padding: 0.85rem;
+  }
+  .provider-card-menu-open {
+    z-index: 3;
+  }
+  .provider-title-row h3 {
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+  }
+  .provider-id {
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+  }
+  .provider-badge {
+    padding: 0.15rem 0.5rem;
+    font-size: 0.74rem;
+  }
+  .provider-description {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 0.85rem;
+  }
+  .provider-card-details {
+    display: none;
+  }
+  .provider-card-details-open {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+  .provider-card-details-open .provider-url a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+  .provider-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 0.15rem;
+  }
+  .provider-card-actions > button,
+  .provider-card-actions > .provider-actions-menu {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .provider-card-actions button {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.88rem;
+  }
+  .provider-actions-menu {
+    position: relative;
+    display: block;
+  }
+  .provider-more-toggle,
+  .provider-details-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .provider-actions-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 5;
+    min-width: 9.5rem;
+    padding: 6px;
+    border: 1px solid var(--tt-rule);
+    background: var(--tt-sheet);
+    box-shadow: 0 8px 24px rgba(14, 20, 22, 0.2);
+  }
+  .provider-actions-panel-open {
+    display: grid;
+    gap: 6px;
+  }
+  .provider-actions-panel.opens-up {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+  .provider-actions-panel button {
+    justify-content: flex-start;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    text-align: left;
+    font-size: 0.9rem;
+  }
+  .provider-actions-panel button.danger {
+    margin-top: 2px;
+    border: 1px solid var(--tt-signal);
+    background: var(--tt-signal);
+    color: #fff;
+  }
+
+  .unregistered-section h2 {
+    font-size: 1.15rem;
+  }
+  .unregistered-card {
+    padding: 0 0.85rem;
+  }
+  .unregistered-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 0;
+  }
+  .unregistered-name {
+    flex: 1 1 100%;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .unregistered-actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .unregistered-actions button {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.9rem;
+  }
+
+  /* Phone dialogs become full-height sheets: header and actions stay put,
+     the fields scroll between them, and the dynamic viewport keeps the
+     footer above the virtual keyboard. */
+  .form-dialog-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+  .form-dialog {
+    position: relative;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .form-dialog > h2,
+  .form-dialog > .provider-dialog-header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    margin: 0;
+    padding: 12px max(52px, calc(env(safe-area-inset-right) + 44px)) 12px
+      max(14px, env(safe-area-inset-left));
+    padding-top: max(12px, env(safe-area-inset-top));
+    border-bottom: 1px solid var(--tt-rule);
+    background: var(--tt-sheet);
+    font-size: 1.08rem;
+  }
+  .provider-dialog-header h2 {
+    margin: 0;
+    font-size: 1.08rem;
+  }
+  .provider-dialog-close {
+    position: absolute;
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--fg);
+    cursor: pointer;
+  }
+  .form-dialog > .provider-id {
+    flex: none;
+    margin: 0;
+    padding: 6px max(14px, env(safe-area-inset-right)) 0
+      max(14px, env(safe-area-inset-left));
+  }
+  .form-dialog > form > .form-grid {
+    display: flex;
+    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 12px max(14px, env(safe-area-inset-right)) 16px
+      max(14px, env(safe-area-inset-left));
+  }
+  .form-dialog > form > .form-error {
+    margin: 0;
+    padding: 8px max(14px, env(safe-area-inset-right)) 0
+      max(14px, env(safe-area-inset-left));
+  }
+  .form-dialog > form > .form-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0;
+    padding: 10px max(14px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(14px, env(safe-area-inset-left));
+    border-top: 1px solid var(--tt-rule);
+    background: var(--tt-sheet);
+  }
+  .form-dialog > form > .form-actions button {
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 16px;
+    font-size: 0.92rem;
+  }
+
+  .provider-section-title {
+    display: block;
+    margin: 4px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--tt-rule);
+    color: var(--fg);
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .provider-section-title-basic {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  /* Section headings replace the inner field labels on phones. */
+  .form-dialog .provider-capabilities-field > .form-label,
+  .form-dialog .provider-credential-editor .form-label-row > .form-label {
+    display: none;
+  }
+  .form-dialog .provider-credential-editor .form-label-row {
+    justify-content: flex-end;
+  }
+  .provider-section-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    margin: 4px 0 0;
+    padding: 10px 0 0;
+    border: 0;
+    border-top: 1px solid var(--tt-rule);
+    border-radius: 0;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+  .provider-advanced-field.provider-section-collapsed {
+    display: none;
+  }
+
+  .form-dialog .provider-config-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 8px;
+    margin-top: 0.6rem;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--fg) 24%, transparent);
+  }
+  .form-dialog .provider-config-row input {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .form-dialog .provider-config-row input:first-of-type {
+    grid-column: 1 / -1;
+  }
+  .form-dialog .provider-config-row button {
+    min-width: 64px;
+    min-height: 44px;
+  }
+
+  .form-dialog .provider-credential-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    margin-top: 0.6rem;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--fg) 24%, transparent);
+  }
+  .form-dialog .provider-credential-row input[aria-label="字段键"],
+  .form-dialog .provider-credential-row input[aria-label="字段标签"] {
+    grid-column: 1 / -1;
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .form-dialog .provider-credential-row select {
+    grid-column: 1;
+    width: 100%;
+    min-height: 44px;
+  }
+  .form-dialog .provider-credential-row .checkbox-chip {
+    grid-column: 2;
+    min-width: 0;
+    padding: 0 0.6rem;
+    white-space: nowrap;
+  }
+  .form-dialog .provider-credential-row button {
+    grid-column: 3;
+    min-width: 64px;
+    min-height: 44px;
+  }
+
+  .form-dialog .script-dry-run {
+    padding: 12px;
+  }
+  .form-dialog .script-dry-run h3 {
+    font-size: 1rem;
+  }
+  .form-dialog .script-dry-run h4 {
+    font-size: 0.9rem;
+  }
+  .form-dialog .script-dry-run-controls label {
+    gap: 6px;
+    font-size: 0.88rem;
+  }
+  .form-dialog .script-dry-run-controls select,
+  .form-dialog .script-dry-run-controls input {
+    width: 100%;
+  }
+  .form-dialog .script-dry-run-actions button {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 0.92rem;
+  }
+  .form-dialog .script-dry-run-result pre,
+  .form-dialog .script-dry-run-logs pre {
+    max-width: 100%;
+    min-width: 0;
+    max-height: 16rem;
+    padding: 10px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-size: 0.85rem;
+    line-height: 1.5;
+  }
+}
