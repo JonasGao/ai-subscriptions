@@ -14,19 +14,67 @@ const providers: Provider[] = [
     id: "moonshot",
     name: "月之暗面",
     balanceApiUrl: "https://api.moonshot.cn/v1/users/me/balance",
-    credentialFields: [{ key: "apiKey", label: "API Key", type: "password" }],
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "moonshot:kimi-code" },
+      balance: { supported: true, adapter: "moonshot" },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: true,
+    credentialFields: [
+      { key: "apiKey", label: "API Key", type: "password", required: true },
+    ],
     plans: [
       {
         id: "kimi-code",
         name: "Kimi Code",
         usageApiUrl: "https://api.kimi.com/coding/v1/usages",
+        capabilities: {
+          usage: { supported: true, adapter: "moonshot:kimi-code" },
+        },
       },
     ],
   },
   {
     id: "anthropic",
     name: "Anthropic",
-    credentialFields: [{ key: "apiKey", label: "API Key", type: "password" }],
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: false },
+      models: { supported: false },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: false,
+    credentialFields: [
+      { key: "apiKey", label: "API Key", type: "password", required: true },
+    ],
+  },
+  {
+    id: "once-only",
+    name: "只支持一次性",
+    subscriptionTypes: ["one-time"],
+    capabilities: {
+      usage: { supported: false },
+      balance: { supported: true, adapter: "script" },
+      models: { supported: false },
+    },
+    supportsUsageQuery: false,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: false,
+    credentialFields: [
+      { key: "token", label: "Token", type: "text", required: true },
+      { key: "secret", label: "Secret", type: "password", required: false },
+    ],
+  },
+  {
+    id: "retired",
+    name: "已停用服务商",
+    enabled: false,
+    subscriptionTypes: ["recurring", "one-time"],
   },
 ];
 
@@ -142,5 +190,136 @@ describe("SubscriptionForm credentials", () => {
     const { result } = renderForm(makeSubscription({ provider: "anthropic" }));
 
     expect(result.queryByRole("button", { name: /认证凭据/ })).toBeNull();
+  });
+
+  it("hides disabled providers from the provider options of a new subscription", () => {
+    const { result } = renderForm();
+
+    const select = result.getByLabelText("提供商 *") as HTMLSelectElement;
+    const values = Array.from(select.options).map((option) => option.value);
+    expect(values).toContain("moonshot");
+    expect(values).toContain("anthropic");
+    expect(values).not.toContain("retired");
+  });
+
+  describe("SubscriptionForm declaration-driven behaviour", () => {
+    afterEach(() => {
+      cleanup();
+      vi.unstubAllGlobals();
+    });
+
+    it("lists only the subscription types the provider declares", () => {
+      const { result } = renderForm();
+      const providerSelect = result.getByLabelText(
+        "提供商 *"
+      ) as HTMLSelectElement;
+      fireEvent.change(providerSelect, { target: { value: "once-only" } });
+
+      const typeSelect = result.getByLabelText(
+        "订阅类型 *"
+      ) as HTMLSelectElement;
+      const values = Array.from(typeSelect.options).map(
+        (option) => option.value
+      );
+      expect(values).toEqual(["one-time"]);
+      expect(typeSelect.value).toBe("one-time");
+    });
+
+    it("drops a subscription type the newly selected provider does not declare", () => {
+      const { result } = renderForm(
+        makeSubscription({
+          provider: "moonshot",
+          subscriptionType: "recurring",
+        })
+      );
+      const providerSelect = result.getByLabelText(
+        "提供商 *"
+      ) as HTMLSelectElement;
+      fireEvent.change(providerSelect, { target: { value: "once-only" } });
+
+      const typeSelect = result.getByLabelText(
+        "订阅类型 *"
+      ) as HTMLSelectElement;
+      expect(typeSelect.value).toBe("one-time");
+    });
+
+    it("renders credential inputs with declared input types and required flags", () => {
+      const { result } = renderForm(
+        makeSubscription({ provider: "once-only", hasCredentials: false })
+      );
+
+      const token = result.getByLabelText("Token") as HTMLInputElement;
+      const secret = result.getByLabelText("Secret") as HTMLInputElement;
+      expect(token.type).toBe("text");
+      expect(token.required).toBe(true);
+      expect(secret.type).toBe("password");
+      expect(secret.required).toBe(false);
+    });
+
+    it("blocks saving when a required credential field is empty", async () => {
+      const { onSubmit, result } = renderForm(
+        makeSubscription({ provider: "once-only", hasCredentials: false })
+      );
+
+      fireEvent.input(result.getByLabelText("名称 *"), {
+        target: { value: "按次订阅" },
+      });
+      fireEvent.submit(document.querySelector("form")!);
+
+      await waitFor(() => {
+        expect(result.getByRole("alert").textContent).toContain("Token");
+      });
+      expect(onSubmit).not.toHaveBeenCalled();
+
+      fireEvent.input(result.getByLabelText("Token"), {
+        target: { value: "token-value" },
+      });
+      fireEvent.submit(document.querySelector("form")!);
+      await waitFor(() => {
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ credentials: { token: "token-value" } })
+        );
+      });
+    });
+
+    it("treats stored credentials as satisfying required fields on edit", async () => {
+      const { onSubmit, result } = renderForm(
+        makeSubscription({
+          provider: "once-only",
+          subscriptionType: "one-time",
+          hasCredentials: true,
+        })
+      );
+
+      fireEvent.click(result.getByRole("button", { name: /认证凭据/ }));
+      fireEvent.submit(document.querySelector("form")!);
+
+      await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    });
+
+    it("drives credential visibility from capability declarations, not URLs", () => {
+      const { result } = renderForm(
+        makeSubscription({ provider: "anthropic", hasCredentials: false })
+      );
+      expect(result.queryByRole("button", { name: /认证凭据/ })).toBeNull();
+    });
+  });
+
+  it("keeps the edited subscription's disabled provider as the current value", async () => {
+    const { onSubmit, result } = renderForm(
+      makeSubscription({ provider: "retired", planId: undefined })
+    );
+
+    const select = result.getByLabelText("提供商 *") as HTMLSelectElement;
+    const values = Array.from(select.options).map((option) => option.value);
+    expect(select.value).toBe("retired");
+    expect(values).toContain("retired");
+
+    fireEvent.submit(document.querySelector("form")!);
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "retired" })
+      );
+    });
   });
 });

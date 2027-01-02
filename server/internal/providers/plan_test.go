@@ -15,38 +15,39 @@ import (
 // for the parity matrix.
 
 func TestResolvePlanID(t *testing.T) {
+	catalog := builtinCatalog(t)
 	t.Run("clears planId for one-time subscriptions", func(t *testing.T) {
-		if got, err := ResolvePlanID("fangzhou", "one-time", "codingplan"); err != nil || got != "" {
+		if got, err := ResolvePlanID(catalog, "fangzhou", "one-time", "codingplan"); err != nil || got != "" {
 			t.Errorf("fangzhou one-time = (%q, %v), want (\"\", nil)", got, err)
 		}
-		if got, err := ResolvePlanID("moonshot", "one-time", ""); err != nil || got != "" {
+		if got, err := ResolvePlanID(catalog, "moonshot", "one-time", ""); err != nil || got != "" {
 			t.Errorf("moonshot one-time = (%q, %v), want (\"\", nil)", got, err)
 		}
 	})
 
 	t.Run("returns undefined for providers with no plans", func(t *testing.T) {
-		if got, err := ResolvePlanID("openai", "recurring", ""); err != nil || got != "" {
+		if got, err := ResolvePlanID(catalog, "openai", "recurring", ""); err != nil || got != "" {
 			t.Errorf("openai = (%q, %v), want (\"\", nil)", got, err)
 		}
-		if got, err := ResolvePlanID("other", "recurring", ""); err != nil || got != "" {
+		if got, err := ResolvePlanID(catalog, "other", "recurring", ""); err != nil || got != "" {
 			t.Errorf("other = (%q, %v), want (\"\", nil)", got, err)
 		}
 	})
 
 	t.Run("auto-fills single plan (moonshot → kimi-code)", func(t *testing.T) {
-		if got, err := ResolvePlanID("moonshot", "recurring", ""); err != nil || got != "kimi-code" {
+		if got, err := ResolvePlanID(catalog, "moonshot", "recurring", ""); err != nil || got != "kimi-code" {
 			t.Errorf("moonshot = (%q, %v), want (\"kimi-code\", nil)", got, err)
 		}
 	})
 
 	t.Run("keeps explicit planId for single-plan provider", func(t *testing.T) {
-		if got, err := ResolvePlanID("moonshot", "recurring", "kimi-code"); err != nil || got != "kimi-code" {
+		if got, err := ResolvePlanID(catalog, "moonshot", "recurring", "kimi-code"); err != nil || got != "kimi-code" {
 			t.Errorf("moonshot = (%q, %v), want (\"kimi-code\", nil)", got, err)
 		}
 	})
 
 	t.Run("throws for multi-plan provider without planId", func(t *testing.T) {
-		_, err := ResolvePlanID("fangzhou", "recurring", "")
+		_, err := ResolvePlanID(catalog, "fangzhou", "recurring", "")
 		if err == nil || !strings.Contains(err.Error(), "planId is required") {
 			t.Errorf("err = %v, want containing \"planId is required\"", err)
 		}
@@ -54,21 +55,21 @@ func TestResolvePlanID(t *testing.T) {
 
 	t.Run("keeps explicit planId for multi-plan provider", func(t *testing.T) {
 		for _, planID := range []string{"codingplan", "agentplan"} {
-			if got, err := ResolvePlanID("fangzhou", "recurring", planID); err != nil || got != planID {
+			if got, err := ResolvePlanID(catalog, "fangzhou", "recurring", planID); err != nil || got != planID {
 				t.Errorf("fangzhou %s = (%q, %v)", planID, got, err)
 			}
 		}
 	})
 
 	t.Run("throws for invalid planId", func(t *testing.T) {
-		_, err := ResolvePlanID("fangzhou", "recurring", "nonexistent")
+		_, err := ResolvePlanID(catalog, "fangzhou", "recurring", "nonexistent")
 		if err == nil || !strings.Contains(err.Error(), "not found") {
 			t.Errorf("err = %v, want containing \"not found\"", err)
 		}
 	})
 
 	t.Run("throws for alibaba multi-plan provider without planId", func(t *testing.T) {
-		_, err := ResolvePlanID("alibaba", "recurring", "")
+		_, err := ResolvePlanID(catalog, "alibaba", "recurring", "")
 		if err == nil || !strings.Contains(err.Error(), "planId is required") {
 			t.Errorf("err = %v, want containing \"planId is required\"", err)
 		}
@@ -76,7 +77,7 @@ func TestResolvePlanID(t *testing.T) {
 
 	t.Run("keeps explicit planId for alibaba multi-plan provider", func(t *testing.T) {
 		for _, planID := range []string{"coding-plan", "token-plan"} {
-			if got, err := ResolvePlanID("alibaba", "recurring", planID); err != nil || got != planID {
+			if got, err := ResolvePlanID(catalog, "alibaba", "recurring", planID); err != nil || got != planID {
 				t.Errorf("alibaba %s = (%q, %v)", planID, got, err)
 			}
 		}
@@ -84,29 +85,30 @@ func TestResolvePlanID(t *testing.T) {
 }
 
 func TestCreateSubscriptionPlanResolution(t *testing.T) {
+	catalog := builtinCatalog(t)
 	t.Run("auto-fills planId for single-plan provider", func(t *testing.T) {
-		got, err := ResolvePlanIDOnCreate(PlanSelection{Provider: "moonshot", SubscriptionType: "recurring", PlanID: ""})
+		got, err := ResolvePlanIDOnCreate(catalog, PlanSelection{Provider: "moonshot", SubscriptionType: "recurring", PlanID: ""})
 		if err != nil || got != "kimi-code" {
 			t.Errorf("= (%q, %v), want (\"kimi-code\", nil)", got, err)
 		}
 	})
 
 	t.Run("clears planId for one-time subscriptions", func(t *testing.T) {
-		got, err := ResolvePlanIDOnCreate(PlanSelection{Provider: "moonshot", SubscriptionType: "one-time", PlanID: "kimi-code"})
+		got, err := ResolvePlanIDOnCreate(catalog, PlanSelection{Provider: "moonshot", SubscriptionType: "one-time", PlanID: "kimi-code"})
 		if err != nil || got != "" {
 			t.Errorf("= (%q, %v), want (\"\", nil)", got, err)
 		}
 	})
 
 	t.Run("throws for multi-plan provider without planId", func(t *testing.T) {
-		_, err := ResolvePlanIDOnCreate(PlanSelection{Provider: "fangzhou", SubscriptionType: "recurring"})
+		_, err := ResolvePlanIDOnCreate(catalog, PlanSelection{Provider: "fangzhou", SubscriptionType: "recurring"})
 		if err == nil || !strings.Contains(err.Error(), "planId is required") {
 			t.Errorf("err = %v, want containing \"planId is required\"", err)
 		}
 	})
 
 	t.Run("keeps explicit planId for multi-plan provider", func(t *testing.T) {
-		got, err := ResolvePlanIDOnCreate(PlanSelection{Provider: "fangzhou", SubscriptionType: "recurring", PlanID: "codingplan"})
+		got, err := ResolvePlanIDOnCreate(catalog, PlanSelection{Provider: "fangzhou", SubscriptionType: "recurring", PlanID: "codingplan"})
 		if err != nil || got != "codingplan" {
 			t.Errorf("= (%q, %v), want (\"codingplan\", nil)", got, err)
 		}
@@ -114,10 +116,11 @@ func TestCreateSubscriptionPlanResolution(t *testing.T) {
 }
 
 func TestUpdateSubscriptionPlanResolution(t *testing.T) {
+	catalog := builtinCatalog(t)
 	t.Run("clears planId when switching to one-time", func(t *testing.T) {
 		current := PlanSelection{Provider: "moonshot", SubscriptionType: "recurring", PlanID: "kimi-code"}
 		oneTime := "one-time"
-		got, err := ResolvePlanIDOnUpdate(current, PlanChanges{SubscriptionType: &oneTime})
+		got, err := ResolvePlanIDOnUpdate(catalog, current, PlanChanges{SubscriptionType: &oneTime})
 		if err != nil || got != "" {
 			t.Errorf("= (%q, %v), want (\"\", nil)", got, err)
 		}
@@ -126,7 +129,7 @@ func TestUpdateSubscriptionPlanResolution(t *testing.T) {
 	t.Run("auto-fills planId when switching provider to single-plan", func(t *testing.T) {
 		current := PlanSelection{Provider: "openai", SubscriptionType: "recurring", PlanID: ""}
 		moonshot := "moonshot"
-		got, err := ResolvePlanIDOnUpdate(current, PlanChanges{Provider: &moonshot})
+		got, err := ResolvePlanIDOnUpdate(catalog, current, PlanChanges{Provider: &moonshot})
 		if err != nil || got != "kimi-code" {
 			t.Errorf("= (%q, %v), want (\"kimi-code\", nil)", got, err)
 		}

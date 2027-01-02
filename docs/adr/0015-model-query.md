@@ -15,7 +15,7 @@
 - `Provider.modelsApiUrl` + 可选 `Plan.modelsApiUrl` 覆盖，解析镜像 `resolveUsageApiUrl`（moonshot kimi-code 与 zhipu coding-plan 的模型端点与其平台 key 不同，必须 plan 级）。
 - moonshot `/coding/v1/models` 与 zhipu `/api/coding/paas/v4/models` 属实测存在但官方未文档化，实现时需用真实 key 校验响应形状。
 - 未配置任何查询链路的 Provider（anthropic / openai / google 等纯目录项）不配 `modelsApiUrl`。
-- UI 为独立 `ModelListDialog` 组件，卡片只持开关状态；只读 Provider 管理页镜像补齐 `supportsModelsQuery` 徽章与"模型查询 API" UrlRow。
+- UI 为独立 `ModelListDialog` 组件，卡片只持开关状态；Provider 管理页镜像补齐 `supportsModelsQuery` 徽章与"模型查询 API" UrlRow。
 
 ## Revisions
 

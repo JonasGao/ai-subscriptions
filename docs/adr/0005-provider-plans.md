@@ -24,7 +24,7 @@ Moonshot is the second case: its usage query (`api.kimi.com/coding/v1/usages`) i
 - `Subscription` gains `planId?`. Plan selection is only meaningful for **recurring** subscriptions; switching to one-time **clears** `planId` (unlike `resetSchedules`, there is no value in preserving it — see ADR-0002 for the contrasting rule).
 - **Multiple Plans → the user must choose** (required select in the form, shown directly under the provider selector). **Single Plan → implicitly assigned by the backend** on create/update, so stored data is always explicit and the query path has no "infer the only plan" branch. **No Plans → no subdivision, nothing changes.**
 - **Startup migration** (run once from `instrumentation.ts`): rewrite `provider: "fangzhou-codingplan"` → `provider: "fangzhou", planId: "codingplan"` (and `agentplan` likewise); backfill `planId: "kimi-code"` on existing recurring Moonshot subscriptions.
-- Plan definitions remain hardcoded in `defaultProviders` in `lib/types.ts`; user-configurable providers are out of scope.
+- Plan definitions are stored with the provider record in SQLite. Built-in plans come from seeded initialization data and are read-only in the provider management page; user-configurable plans for custom providers remain out of scope (ADR-0020).
 
 ## Consequences
 
@@ -32,6 +32,12 @@ Moonshot is the second case: its usage query (`api.kimi.com/coding/v1/usages`) i
 - Usage capability checks (`hasUsageQuery`) must look at `plan.usageApiUrl` when a subscription has a `planId`, falling back to the provider-level URL — this dual track is deliberate (see rejected option 2).
 - The usage handler registry (`lib/providers/index.ts`) indexes plan handlers by `providerId:planId`; the existing Ark handler files are reused unchanged, only their registration keys change.
 - Subscription cards display the Plan name (e.g. "Coding Plan"), otherwise Ark subscriptions would be indistinguishable in the list.
+
+## Revisions
+
+### 2027-01-01: Plans follow provider data (ADR-0020)
+
+Plan definitions are no longer hardcoded in code: they are stored with the provider record in SQLite. Built-in plans are seeded initialization data defined by the built-in implementations and remain read-only in the provider management page; plan-level query overrides apply only to built-in adapters. User-configurable plans for custom providers remain out of scope. See [ADR-0020](0020-configurable-providers-with-script-adapters.md).
 
 ## Related Decisions
 

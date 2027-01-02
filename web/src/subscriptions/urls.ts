@@ -2,6 +2,7 @@
 // provider-level fallback. Client-safe (no I/O) so the card can decide which
 // query affordances to render before any request is made.
 
+import { resolveCapability } from "./capabilities";
 import type { Provider } from "./types";
 
 export function resolveUsageApiUrl(
@@ -44,7 +45,10 @@ export function resolveModelsRequireCredentials(
   return provider.modelsRequireCredentials ?? true;
 }
 
-/** Which quota query a subscription supports, derived from its provider. */
+/**
+ * Which quota query a subscription supports, derived from the provider's
+ * capability declarations (never endpoint URL presence).
+ */
 export function resolveQueryKind(
   provider: Provider | undefined,
   subscriptionType: string,
@@ -52,7 +56,7 @@ export function resolveQueryKind(
 ): "usage" | "balance" | null {
   if (!provider) return null;
   if (subscriptionType === "one-time") {
-    return provider.balanceApiUrl ? "balance" : null;
+    return resolveCapability(provider, planId, "balance") ? "balance" : null;
   }
-  return resolveUsageApiUrl(provider, planId) ? "usage" : null;
+  return resolveCapability(provider, planId, "usage") ? "usage" : null;
 }

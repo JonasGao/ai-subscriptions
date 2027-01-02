@@ -100,13 +100,18 @@ Go + SolidJS 重写（ADR-0018）的行为规范对账表：旧栈 **582 个用�
 
 `enrichment.test.ts` → `server/internal/providers/enrichment_test.go`：
 
-| 旧 describe                  | 例数 | Go 测试                         |
-| ---------------------------- | ---: | ------------------------------- |
-| supportsUsageQuery           |    5 | `TestSupportsUsageQuery`        |
-| supportsBalanceQuery         |    4 | `TestSupportsBalanceQuery`      |
-| supportsModelsQuery          |    6 | `TestSupportsModelsQuery`       |
-| enrichProviders              |    4 | `TestEnrichProviders`           |
-| getUnregisteredProviderNames |    4 | `TestUnregisteredProviderNames` |
+| 旧 describe                  | 旧例数 | 当前 Go 子用例 | Go 测试                         |
+| ---------------------------- | -----: | -------------: | ------------------------------- |
+| supportsUsageQuery           |      5 |              7 | `TestSupportsUsageQuery`        |
+| supportsBalanceQuery         |      4 |              4 | `TestSupportsBalanceQuery`      |
+| supportsModelsQuery          |      6 |              9 | `TestSupportsModelsQuery`       |
+| enrichProviders              |      4 |              4 | `TestEnrichProviders`           |
+| getUnregisteredProviderNames |      4 |              4 | `TestUnregisteredProviderNames` |
+
+偏差（#53 按 ADR-0020 重新定基线）：能力标记改由提供商声明的查询适配器和订阅方案覆盖推导，
+不再按旧的 handler 注册表或 `modelsApiUrl` 存在与否推断；原用例名随之改写，额外子用例覆盖未注册适配器、
+脚本适配器，以及声明驱动的模型能力（含 `modelsApiUrl` 单独不够、缺少 URL 时声明的模型能力为 false）。
+`supportsModelsQuery` 的行为因此与旧用例不同，原「只在注册表里就为 true」的断言已由新规则取代。
 
 ### #24 认证闭环：无旧栈对应用例，行为由新用例锁定
 
@@ -495,7 +500,7 @@ auto-query on mount（9）、quota query cooldown（5）、balance display（4�
   `server/internal/httpapi/balance_test.go` 的守卫/回写/四家端到端用例补锁。
 - **usage 路由框架**：本票接上 provider 分发与旧响应形状（usage 字段内联 + 脱敏 subscription 回显、
   `Cache-Control: no-store`）；`usage-route`（2 例校准回写）仍归 #29/#34，自动用尽联动归 #29。
-- **前端**：卡片从 props 接收服务端注册表（ADR-0006）而非旧栈的模块级 `defaultProviders`，因此测试
+- **前端**：卡片从 props 接收服务端提供商目录（ADR-0020）而非旧栈的模块级 `defaultProviders`，因此测试
   按需传入 provider 目录；旧「rerender 强制重算」在 Solid 中改为信号驱动，「60 秒后」用假时钟推进。
   无 toast 库（#40 页面壳），模型列表失败改为对话框内联错误态（旧用例只断言「查询失败」文案）。
 - **列表回写延后**：Solid `<For>` 按对象身份 keyed，把 usage 回显/余额回写替换进列表会让该卡片重建并
@@ -523,7 +528,7 @@ auto-query on mount（9）、quota query cooldown（5）、balance display（4�
 
 覆盖：用量百分比渲染（`toFixed(1)`，如 "50.0%"）、100% 触发 toggle、<100% 不触发、禁用计划不触发、已用尽计划不触发、多窗口同时用尽、一次性订阅不触发（余额查询）、limit≤0 不触发、多窗口顺序触发（await 每个）、无匹配计划类型跳过。
 
-偏差：Solid 信号替代 React 状态；toggle 回调通过 card props 透传（与旧栈同一接缝）；provider 目录作为 props 传入（服务端注册表 ADR-0006）。百分比与进度条已由终审补齐（见「utils.test.ts 其余 17 例终审对账」），恢复旧栈的 `toFixed(1)` 与 70/90 分级。
+偏差：Solid 信号替代 React 状态；toggle 回调通过 card props 透传（与旧栈同一接缝）；provider 目录作为 props 传入（服务端提供商目录 ADR-0020）。百分比与进度条已由终审补齐（见「utils.test.ts 其余 17 例终审对账」），恢复旧栈的 `toFixed(1)` 与 70/90 分级。
 
 ### 已闭合文件的用例级对账（#31）
 
@@ -771,12 +776,13 @@ spec #21 的「31 条 API 除 auth 外全部字节对齐」在终审前缺两条
 
 | 页面                      | 旧栈测试                                               | 新栈测试                                      | 本轮新增 | 覆盖                                                                                                                                        |
 | ------------------------- | ------------------------------------------------------ | --------------------------------------------- | -------: | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/providers` 服务商注册表 | 无（`app/providers/page.tsx`，246 行，见 `7919b1e^1`） | `web/src/pages/ProvidersPage.test.tsx`        |        5 | 提供商身份（名称/id/描述/引用计数）与官网/API 外链；余额/用量/模型能力徽章；方案列表及方案级用量/模型 URL；未注册服务商名称与使用次数；空态 |
-| `/providers` 路由与入口   | 无（旧栈入口在 `MainPageShell` 图标按钮，无路由测试）  | `web/src/routes.test.tsx`（服务商注册表路由） |        1 | 登录门禁内渲染 `/providers`；导航「服务商管理」入口指向 `/providers`                                                                        |
+| `/providers` 提供商注册表 | 无（`app/providers/page.tsx`，246 行，见 `7919b1e^1`） | `web/src/pages/ProvidersPage.test.tsx`        |        5 | 提供商身份（名称/id/描述/引用计数）与官网/API 外链；余额/用量/模型能力徽章；方案列表及方案级用量/模型 URL；未注册提供商名称与使用次数；空态 |
+| `/providers` 路由与入口   | 无（旧栈入口在 `MainPageShell` 图标按钮，无路由测试）  | `web/src/routes.test.tsx`（提供商注册表路由） |        1 | 登录门禁内渲染 `/providers`；导航「提供商管理」入口指向 `/providers`                                                                        |
 
 #43 共新增 6 例（5 例页面级 + 1 例路由/导航级）。数据来自既有 `GET /api/providers` 与
 `GET /api/providers/unregistered`，本票未改 `server/`；视觉沿用现有 tokens，并补了暗色下
-能力徽章的对比度覆盖。
+能力徽章的对比度覆盖。界面用词后来按 `GLOSSARY.md` 统一为「提供商」（原为「服务商」「预定义服务商」），
+上述测试断言同步更新。
 
 cutover 后逐页走查发现「旧栈有界面、但旧测试套件里没有对应文件」的页面。这些页面不在
 582 例矩阵内，本章单独登记补账，不改变上方各文件的去向。

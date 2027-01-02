@@ -91,18 +91,41 @@ export interface SubscriptionFormData {
   tagNames?: string[];
 }
 
+export type QueryCapability = "usage" | "balance" | "models";
+
+/** CapabilityDeclaration declares a query capability and its bound adapter. */
+export interface CapabilityDeclaration {
+  supported: boolean;
+  adapter?: string;
+}
+
+export interface Capabilities {
+  usage: CapabilityDeclaration;
+  balance: CapabilityDeclaration;
+  models: CapabilityDeclaration;
+}
+
+/** PlanCapabilities overrides provider-level declarations for one plan. */
+export interface PlanCapabilities {
+  usage?: CapabilityDeclaration;
+  balance?: CapabilityDeclaration;
+  models?: CapabilityDeclaration;
+}
+
 export interface PlanDefinition {
   id: string;
   name: string;
   usageApiUrl?: string;
   modelsApiUrl?: string;
   modelsRequireCredentials?: boolean;
+  capabilities?: PlanCapabilities;
 }
 
 export interface CredentialField {
   key: string;
   label: string;
   type: "text" | "password";
+  required?: boolean;
 }
 
 export interface Provider {
@@ -116,14 +139,38 @@ export interface Provider {
   modelsRequireCredentials?: boolean;
   credentialFields?: CredentialField[];
   plans?: PlanDefinition[];
+  /** Declared subscription types; absent defaults to both. */
+  subscriptionTypes?: SubscriptionType[];
+  /** Declared query capabilities and their bound adapters (#53). */
+  capabilities?: Capabilities;
+  /** Script adapter source; evaluates to (http, kind, subscription, provider) => result (#54). */
+  script?: string;
+  /** User-defined string key/value pairs handed to the script as provider.config (#54). */
+  config?: Record<string, string>;
+  /** Per-provider script timeout override in seconds; absent/0 uses the 30s default (#54). */
+  scriptTimeoutSeconds?: number;
+  /** Per-provider script memory override in MiB; absent/0 uses the 64 MiB default (#54). */
+  scriptMemoryMiB?: number;
+  /** False hides the provider from new subscription/tool options (#52). */
+  enabled?: boolean;
+  /** True for providers seeded from the built-in definitions (#52). */
+  isBuiltin?: boolean;
+  /** True for tombstoned built-ins in the includeDeleted management list. */
+  deleted?: boolean;
   supportsBalanceQuery?: boolean;
   supportsUsageQuery?: boolean;
   supportsModelsQuery?: boolean;
 }
 
+/** ProviderReference names a subscription or tool referencing a provider. */
+export interface ProviderReference {
+  id: string;
+  name: string;
+}
+
 /**
- * EnrichedProvider is one /api/providers row: the static registry entry plus
- * capability flags and subscription/tool reference counts (ADR-0006).
+ * EnrichedProvider is one /api/providers row: the provider record plus
+ * derived capability flags and subscription/tool reference counts (ADR-0020).
  */
 export interface EnrichedProvider extends Provider {
   supportsBalanceQuery: boolean;
@@ -170,6 +217,40 @@ export interface UsageResult {
   weekly: UsageWindow | null;
   monthly: UsageWindow | null;
   warnings?: string[];
+}
+
+/** ScriptKind selects which query capability a script dry-run exercises. */
+export type ScriptKind = "usage" | "balance";
+
+/** ScriptDryRunProvider identifies the unsaved provider for a dry-run. */
+export interface ScriptDryRunProvider {
+  id?: string;
+  name?: string;
+  website?: string;
+}
+
+/** ScriptDryRunInput is the provider page dry-run request (#54). */
+export interface ScriptDryRunInput {
+  kind: ScriptKind;
+  credentials?: Record<string, string>;
+  planId?: string;
+  /** Unsaved editor content override; absent uses the saved provider script. */
+  script?: string;
+  /** Unsaved provider config override; absent uses the saved provider config. */
+  config?: Record<string, string>;
+  /** Per-run script timeout override in seconds (0 uses the default). */
+  scriptTimeoutSeconds?: number;
+  /** Per-run script memory override in MiB (0 uses the default). */
+  scriptMemoryMiB?: number;
+  /** Unsaved provider identity for the provider-less dry-run endpoint. */
+  provider?: ScriptDryRunProvider;
+}
+
+/** ScriptDryRunResult is the dry-run response: result, error or logs (#54). */
+export interface ScriptDryRunResult {
+  result: UsageResult | BalanceResult | null;
+  error: string | null;
+  logs: string[];
 }
 
 /** UsageQueryResponse is the usage route body: usage fields + the subscription. */

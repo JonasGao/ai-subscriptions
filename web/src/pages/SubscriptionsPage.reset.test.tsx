@@ -62,7 +62,23 @@ function baseStubs(subs: Subscription[]) {
     "GET /api/subscriptions": { body: subs },
     "GET /api/categories": { body: ["官方订阅", "中转站"] },
     "GET /api/tags": { body: [] },
-    "GET /api/providers": { body: [{ id: "moonshot", name: "月之暗面" }] },
+    "GET /api/providers": {
+      body: [
+        {
+          id: "moonshot",
+          name: "月之暗面",
+          subscriptionTypes: ["recurring", "one-time"],
+          capabilities: {
+            usage: { supported: true, adapter: "moonshot:kimi-code" },
+            balance: { supported: true, adapter: "moonshot" },
+            models: { supported: true, adapter: "openai-compatible" },
+          },
+          supportsUsageQuery: true,
+          supportsBalanceQuery: true,
+          supportsModelsQuery: true,
+        },
+      ],
+    },
   };
 }
 

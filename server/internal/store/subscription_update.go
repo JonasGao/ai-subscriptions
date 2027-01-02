@@ -66,6 +66,56 @@ func (s *Store) UpdateSubscription(id string, updates SubscriptionUpdates, tagNa
 		names = resolved
 	}
 
+	// ADR-0005/ADR-0020: plan resolution consults the read-only provider
+	// catalogue. Resolve before opening the write transaction because the
+	// SQLite-backed catalogue reads through the same single connection the
+	// transaction holds.
+	planTouched := updates.Provider != nil || updates.SubscriptionType != nil || updates.PlanID != nil || updates.ClearPlanID
+	resolvedPlanID := ""
+	if planTouched {
+		existing, err := s.SubscriptionByID(id)
+		if err != nil {
+			return nil, err
+		}
+		if existing != nil {
+			mergedProvider := existing.Provider
+			if updates.Provider != nil {
+				mergedProvider = *updates.Provider
+			}
+			mergedType := existing.SubscriptionType
+			if updates.SubscriptionType != nil {
+				mergedType = *updates.SubscriptionType
+			}
+			if err := s.validateSubscriptionType(mergedProvider, mergedType); err != nil {
+				return nil, err
+			}
+			planID := existing.PlanID
+			if updates.ClearPlanID {
+				planID = ""
+			}
+			if updates.PlanID != nil {
+				planID = *updates.PlanID
+			}
+			resolved, err := providers.ResolvePlanIDOnUpdate(
+				s.catalog,
+				providers.PlanSelection{
+					Provider:         existing.Provider,
+					SubscriptionType: existing.SubscriptionType,
+					PlanID:           existing.PlanID,
+				},
+				providers.PlanChanges{
+					Provider:         updates.Provider,
+					SubscriptionType: updates.SubscriptionType,
+					PlanID:           &planID,
+				},
+			)
+			if err != nil {
+				return nil, err
+			}
+			resolvedPlanID = resolved
+		}
+	}
+
 	now := s.nowISO()
 	var updated *model.Subscription
 	err := s.updateSubscriptionData(func(data *model.SubscriptionData) (bool, error) {
@@ -135,33 +185,11 @@ func (s *Store) UpdateSubscription(id string, updates SubscriptionUpdates, tagNa
 			merged.ResetSchedules = *updates.ResetSchedules
 		}
 
-		// ADR-0005: plan resolution re-runs when the update touches any of
-		// provider / subscriptionType / planId, and always clears the plan for
-		// a one-time subscription.
-		if updates.Provider != nil || updates.SubscriptionType != nil || updates.PlanID != nil || updates.ClearPlanID {
-			planID := merged.PlanID
-			if updates.ClearPlanID {
-				planID = ""
-			}
-			if updates.PlanID != nil {
-				planID = *updates.PlanID
-			}
-			resolved, err := providers.ResolvePlanIDOnUpdate(
-				providers.PlanSelection{
-					Provider:         existing.Provider,
-					SubscriptionType: existing.SubscriptionType,
-					PlanID:           existing.PlanID,
-				},
-				providers.PlanChanges{
-					Provider:         updates.Provider,
-					SubscriptionType: updates.SubscriptionType,
-					PlanID:           &planID,
-				},
-			)
-			if err != nil {
-				return false, err
-			}
-			merged.PlanID = resolved
+		// ADR-0005: the pre-resolved plan applies when the update touches any
+		// of provider / subscriptionType / planId, and always clears the plan
+		// for a one-time subscription.
+		if planTouched {
+			merged.PlanID = resolvedPlanID
 		}
 
 		// Schedule edits derive status unless the caller explicitly chose one
@@ -259,8 +287,8 @@ func validBillingCycle(value string) bool {
 // resolvePlanIDOnCreate applies ADR-0005 to a new subscription: one-time
 // clears the plan; a recurring provider with one plan gets it implicitly; a
 // multi-plan provider requires an explicit, valid planId.
-func resolvePlanIDOnCreate(input SubscriptionInput) (string, error) {
-	planID, err := providers.ResolvePlanIDOnCreate(providers.PlanSelection{
+func (s *Store) resolvePlanIDOnCreate(input SubscriptionInput) (string, error) {
+	planID, err := providers.ResolvePlanIDOnCreate(s.catalog, providers.PlanSelection{
 		Provider:         input.Provider,
 		SubscriptionType: defaultString(input.SubscriptionType, "recurring"),
 		PlanID:           input.PlanID,

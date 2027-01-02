@@ -59,6 +59,15 @@ function baseStubs(subs: Subscription[]) {
         {
           id: "moonshot",
           name: "月之暗面",
+          subscriptionTypes: ["recurring", "one-time"],
+          capabilities: {
+            usage: { supported: true, adapter: "moonshot:kimi-code" },
+            balance: { supported: true, adapter: "moonshot" },
+            models: { supported: true, adapter: "openai-compatible" },
+          },
+          supportsUsageQuery: true,
+          supportsBalanceQuery: true,
+          supportsModelsQuery: true,
           plans: [{ id: "kimi-code", name: "Kimi Code" }],
         },
       ],
@@ -196,7 +205,19 @@ describe("订阅列表页", () => {
       ...baseStubs([original]),
       "GET /api/providers": {
         body: [
-          { id: "moonshot", balanceApiUrl: "https://example.com/balance" },
+          {
+            id: "moonshot",
+            subscriptionTypes: ["recurring", "one-time"],
+            balanceApiUrl: "https://example.com/balance",
+            capabilities: {
+              usage: { supported: true, adapter: "moonshot:kimi-code" },
+              balance: { supported: true, adapter: "moonshot" },
+              models: { supported: true, adapter: "openai-compatible" },
+            },
+            supportsUsageQuery: true,
+            supportsBalanceQuery: true,
+            supportsModelsQuery: true,
+          },
         ],
       },
       "GET /api/subscriptions/prepaid/balance": {
@@ -281,6 +302,15 @@ describe("订阅列表页", () => {
             id: "moonshot",
             name: "月之暗面",
             balanceApiUrl: "https://api.moonshot.cn/v1/users/me/balance",
+            subscriptionTypes: ["recurring", "one-time"],
+            capabilities: {
+              usage: { supported: true, adapter: "moonshot:kimi-code" },
+              balance: { supported: true, adapter: "moonshot" },
+              models: { supported: true, adapter: "openai-compatible" },
+            },
+            supportsUsageQuery: true,
+            supportsBalanceQuery: true,
+            supportsModelsQuery: true,
             plans: [{ id: "kimi-code", name: "Kimi Code" }],
           },
         ],

@@ -5,10 +5,16 @@ import {
   createEffect,
   createSignal,
   For,
+  untrack,
   type Component,
 } from "solid-js";
 import { defaultCategories } from "../subscriptions/types";
 import { createDialogFocus } from "../lib/dialogFocus";
+import {
+  createProviderSelectRef,
+  defaultProviderID,
+  selectProviderOptions,
+} from "../lib/providerSelect";
 import {
   allowedToolForms,
   type Tool,
@@ -21,7 +27,7 @@ interface ToolFormProps {
   onOpenChange: (open: boolean) => void;
   tool?: Tool | null;
   categories: string[];
-  providers: { id: string; name: string }[];
+  providers: { id: string; name: string; enabled?: boolean }[];
   onSubmit: (data: ToolFormData) => Promise<boolean> | boolean;
 }
 
@@ -56,12 +62,31 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
   const [urlError, setUrlError] = createSignal("");
   const categories = () =>
     props.categories.length ? props.categories : defaultCategories;
+  // Disabled providers are hidden when adding a tool; editing keeps the
+  // tool's current provider selectable even if it was disabled.
+  const selectableProviders = () =>
+    selectProviderOptions(
+      props.providers,
+      formData().provider,
+      props.tool != null
+    );
+  const defaultProvider = () => defaultProviderID(props.providers);
+
+  // Keep the select's DOM value in sync when provider options arrive
+  // asynchronously (the page fetches providers after the tools list).
+  const providerSelectRef = createProviderSelectRef(
+    () => formData().provider,
+    selectableProviders
+  );
 
   createEffect(() => {
     const tool = props.tool;
     setUrlError("");
     if (!tool) {
-      setFormData(emptyForm(categories()[0] ?? defaultCategories[0] ?? ""));
+      setFormData({
+        ...emptyForm(categories()[0] ?? defaultCategories[0] ?? ""),
+        provider: untrack(defaultProvider),
+      });
       return;
     }
     setFormData({
@@ -115,9 +140,9 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
 
   return (
     <Show when={props.open}>
-      <div class="dialog-backdrop" role="presentation">
+      <div class="dialog-backdrop form-dialog-backdrop" role="presentation">
         <div
-          class="dialog"
+          class="dialog form-dialog"
           role="dialog"
           aria-modal="true"
           tabindex="-1"
@@ -160,12 +185,13 @@ export const ToolForm: Component<ToolFormProps> = (props) => {
                 <span>提供商 *</span>
                 <select
                   id="tool-provider"
+                  ref={providerSelectRef}
                   value={formData().provider}
                   onChange={(event) =>
                     patch({ provider: event.currentTarget.value })
                   }
                 >
-                  <For each={props.providers}>
+                  <For each={selectableProviders()}>
                     {(provider) => (
                       <option value={provider.id}>{provider.name}</option>
                     )}

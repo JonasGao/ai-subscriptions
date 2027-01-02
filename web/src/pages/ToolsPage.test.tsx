@@ -143,4 +143,61 @@ describe("ToolsPage", () => {
     const body = JSON.parse((call![1] as RequestInit).body as string);
     expect(body.status).toBe("paused");
   });
+
+  it("hides disabled providers from the provider options of a new tool", async () => {
+    stubFetch(
+      baseRoutes({
+        "GET /api/providers": {
+          body: [
+            { id: "anthropic", name: "Anthropic", enabled: true },
+            { id: "retired", name: "已停用服务商", enabled: false },
+          ],
+        },
+      })
+    );
+    render(() => <ToolsPage />);
+    await waitFor(() => expect(screen.getByText("Cursor")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "添加工具" }));
+    const select = screen.getByLabelText("提供商 *") as HTMLSelectElement;
+    await waitFor(() => {
+      const values = Array.from(select.options).map((option) => option.value);
+      expect(values).toContain("anthropic");
+      expect(values).not.toContain("retired");
+    });
+  });
+
+  it("keeps the edited tool's disabled provider as the current option", async () => {
+    const disabledTool = makeTool({ provider: "retired" });
+    let putBody: unknown = null;
+    stubFetch(
+      baseRoutes({
+        "GET /api/tools": { body: [disabledTool] },
+        "GET /api/providers": {
+          body: [
+            { id: "anthropic", name: "Anthropic", enabled: true },
+            { id: "retired", name: "已停用服务商", enabled: false },
+          ],
+        },
+        "PUT /api/tools/tool-1": (init?: RequestInit) => {
+          putBody = JSON.parse(String(init?.body));
+          return { body: disabledTool };
+        },
+      })
+    );
+    render(() => <ToolsPage />);
+    await waitFor(() => expect(screen.getByText("Cursor")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    const select = screen.getByLabelText("提供商 *") as HTMLSelectElement;
+    await waitFor(() => {
+      const values = Array.from(select.options).map((option) => option.value);
+      expect(select.value).toBe("retired");
+      expect(values).toContain("retired");
+    });
+    fireEvent.submit(document.querySelector("form")!);
+
+    await waitFor(() => expect(putBody).toBeTruthy());
+    expect((putBody as { provider: string }).provider).toBe("retired");
+  });
 });

@@ -16,7 +16,7 @@ import (
 // the no-store cache header.
 
 func TestUsageRouteDispatchesToProviderHandler(t *testing.T) {
-	body := `{"usage":{"limit":"1024","used":"100","remaining":"924","resetTime":"2026-03-04T04:01:38Z"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"200","used":"7","remaining":"193","resetTime":"2026-03-03T11:16:04Z"}}]}`
+	body := `{"usage":{"limit":"1024","used":"100","remaining":"924","resetTime":"2026-03-04T04:01:38Z"},"limits":[{"window":{"duration":300,"timeUnit":"TIME_UNIT_MINUTE"},"detail":{"limit":"200","used":"7","remaining":"193","resetTime":"2026-03-03T11:16:04Z"}}],"usages":{"limit_month_total":{"used_ratio":0.3239,"reset_time":"2026-12-30T09:59:16Z"}}}`
 	f := newSubscriptionQueryFixture(t, body)
 	id := seedOneTimeSubscription(t, f, store.SubscriptionInput{
 		Provider:         "moonshot",
@@ -42,7 +42,10 @@ func TestUsageRouteDispatchesToProviderHandler(t *testing.T) {
 	if payload["provider"] != "moonshot" {
 		t.Errorf("provider = %v, want moonshot", payload["provider"])
 	}
-	if payload["weekly"] == nil || payload["fiveHour"] == nil {
+	if payload["weekly"] != nil {
+		t.Errorf("weekly = %v, want nil", payload["weekly"])
+	}
+	if payload["fiveHour"] == nil || payload["monthly"] == nil {
 		t.Errorf("usage windows missing: %v", payload)
 	}
 	subscription, ok := payload["subscription"].(map[string]any)
@@ -93,9 +96,9 @@ func TestUsageRouteProviderFailures(t *testing.T) {
 // subscription so the frontend can replace its list entry without a refetch
 // (ADR-0016).
 func TestUsageRouteCalibratesAndEchoesSubscription(t *testing.T) {
-	body := `{"usage":{"limit":"1024","used":"100","remaining":"924","resetTime":"2099-03-04T04:01:38Z"},"limits":[]}`
+	body := `{"usages":{"limit_month_total":{"used_ratio":0.3239,"reset_time":"2099-03-04T04:01:38Z"}}}`
 	f := newSubscriptionQueryFixture(t, body)
-	dayOfWeek := 0
+	dayOfMonth := 1
 	id := seedOneTimeSubscription(t, f, store.SubscriptionInput{
 		Provider:         "moonshot",
 		PlanID:           "kimi-code",
@@ -103,11 +106,11 @@ func TestUsageRouteCalibratesAndEchoesSubscription(t *testing.T) {
 		BillingCycle:     "monthly",
 		Credentials:      f.encrypt(t, map[string]string{"apiKey": "kimi-key"}),
 		ResetSchedules: []model.ResetSchedule{{
-			ID:            "sched-weekly",
+			ID:            "sched-monthly",
 			Enabled:       true,
-			Type:          "weekly",
+			Type:          "monthly",
 			Timezone:      "UTC",
-			DayOfWeek:     &dayOfWeek,
+			DayOfMonth:    &dayOfMonth,
 			TimeOfDay:     "00:00",
 			NextResetTime: "2024-01-01T00:00:00Z",
 			CreatedAt:     "2024-01-01T00:00:00Z",
@@ -135,8 +138,8 @@ func TestUsageRouteCalibratesAndEchoesSubscription(t *testing.T) {
 	if echoed.NextResetTime != "2099-03-04T04:01:38Z" {
 		t.Errorf("echoed nextResetTime = %q", echoed.NextResetTime)
 	}
-	if echoed.DayOfWeek == nil || *echoed.DayOfWeek != 3 {
-		t.Errorf("echoed dayOfWeek = %v, want 3", echoed.DayOfWeek)
+	if echoed.DayOfMonth == nil || *echoed.DayOfMonth != 4 {
+		t.Errorf("echoed dayOfMonth = %v, want 4", echoed.DayOfMonth)
 	}
 	if echoed.TimeOfDay != "04:01" {
 		t.Errorf("echoed timeOfDay = %q, want 04:01", echoed.TimeOfDay)
@@ -149,7 +152,7 @@ func TestUsageRouteCalibratesAndEchoesSubscription(t *testing.T) {
 	if saved.ResetSchedules[0].NextResetTime != "2099-03-04T04:01:38Z" {
 		t.Errorf("persisted nextResetTime = %q", saved.ResetSchedules[0].NextResetTime)
 	}
-	if saved.ResetSchedules[0].DayOfWeek == nil || *saved.ResetSchedules[0].DayOfWeek != 3 {
-		t.Errorf("persisted dayOfWeek = %v, want 3", saved.ResetSchedules[0].DayOfWeek)
+	if saved.ResetSchedules[0].DayOfMonth == nil || *saved.ResetSchedules[0].DayOfMonth != 4 {
+		t.Errorf("persisted dayOfMonth = %v, want 4", saved.ResetSchedules[0].DayOfMonth)
 	}
 }

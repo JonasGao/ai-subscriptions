@@ -17,9 +17,10 @@ type ProviderRef struct {
 	ProviderCustom string
 }
 
-// EnrichedProvider is a registry entry plus the read-only metadata shown by the
-// /api/providers endpoint (ADR-0006): capability flags derived from the handler
-// registries and reference counts from subscriptions/tools.
+// EnrichedProvider is a provider catalogue record plus the metadata shown by
+// the /api/providers endpoint (ADR-0020): capability flags derived from the
+// provider's capability declarations and the registered adapters, plus
+// reference counts from subscriptions/tools.
 //
 // Field order matters: the JSON shape must stay byte-aligned with the old
 // stack's `{...provider, supportsBalanceQuery, supportsUsageQuery,
@@ -33,47 +34,13 @@ type EnrichedProvider struct {
 	ToolCount            int  `json:"toolCount"`
 }
 
-// SupportsUsageQuery reports whether any usage handler key equals the provider
-// id (bare key) or starts with "<id>:" (plan-level key).
-func SupportsUsageQuery(providerID string) bool {
-	for _, key := range usageHandlerKeys() {
-		if key == providerID || hasPlanPrefix(key, providerID) {
-			return true
-		}
-	}
-	return false
-}
-
-// SupportsBalanceQuery applies the same rule over the balance handler registry.
-func SupportsBalanceQuery(providerID string) bool {
-	for key := range balanceHandlerKeys() {
-		if key == providerID || hasPlanPrefix(key, providerID) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasPlanPrefix(key, providerID string) bool {
-	return len(key) > len(providerID) && key[:len(providerID)] == providerID && key[len(providerID)] == ':'
-}
-
-// SupportsModelsQuery is derived from URL existence, NOT from the models
-// handler registry (the generic fallback handler is not registered there).
-func SupportsModelsQuery(provider Provider) bool {
-	if provider.ModelsAPIURL != "" {
-		return true
-	}
-	for _, plan := range provider.Plans {
-		if plan.ModelsAPIURL != "" {
-			return true
-		}
-	}
-	return false
-}
+// Capability flags are derived from the provider's declarations and the
+// registered adapters (see adapters.go); a declaration alone is not enough if
+// its bound adapter is unavailable.
 
 // EnrichProviders augments providers with capability flags and reference
-// counts. Pure: callers supply the registry and the current references.
+// counts. Pure: callers supply the provider catalogue rows and the current
+// references.
 func EnrichProviders(providers []Provider, subscriptions, tools []ProviderRef) []EnrichedProvider {
 	subscriptionCounts := make(map[string]int, len(subscriptions))
 	for _, sub := range subscriptions {
@@ -89,8 +56,8 @@ func EnrichProviders(providers []Provider, subscriptions, tools []ProviderRef) [
 	for _, provider := range providers {
 		enriched = append(enriched, EnrichedProvider{
 			Provider:             provider,
-			SupportsBalanceQuery: SupportsBalanceQuery(provider.ID),
-			SupportsUsageQuery:   SupportsUsageQuery(provider.ID),
+			SupportsBalanceQuery: SupportsBalanceQuery(provider),
+			SupportsUsageQuery:   SupportsUsageQuery(provider),
 			SupportsModelsQuery:  SupportsModelsQuery(provider),
 			SubscriptionCount:    subscriptionCounts[provider.ID],
 			ToolCount:            toolCounts[provider.ID],

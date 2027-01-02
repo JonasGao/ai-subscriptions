@@ -83,11 +83,23 @@ describe("查询驱动的重置计划校准", () => {
           {
             id: "moonshot",
             name: "月之暗面",
+            subscriptionTypes: ["recurring", "one-time"],
+            capabilities: {
+              usage: { supported: true, adapter: "moonshot:kimi-code" },
+              balance: { supported: true, adapter: "moonshot" },
+              models: { supported: true, adapter: "openai-compatible" },
+            },
+            supportsUsageQuery: true,
+            supportsBalanceQuery: true,
+            supportsModelsQuery: true,
             plans: [
               {
                 id: "kimi-code",
                 name: "Kimi Code",
                 usageApiUrl: "https://api.kimi.com/coding/v1/usages",
+                capabilities: {
+                  usage: { supported: true, adapter: "moonshot:kimi-code" },
+                },
               },
             ],
           },

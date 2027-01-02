@@ -3,17 +3,21 @@ module ai-subscriptions
 go 1.27.1
 
 require (
+	github.com/dop251/goja v0.0.0-20261231123138-920737dd7ef2
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/larksuite/oapi-sdk-go/v3 v3.12.2
 	golang.org/x/crypto v0.24.0
-	golang.org/x/text v0.30.0
+	golang.org/x/text v0.43.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.34.5
 )
 
 require (
+	github.com/dlclark/regexp2/v2 v2.19.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
+	github.com/go-sourcemap/sourcemap v2.1.3+incompatible // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
+	github.com/google/pprof v0.0.0-20240409012703-83162a5b38cd // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.0 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect

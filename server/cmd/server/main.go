@@ -21,11 +21,18 @@ import (
 	"ai-subscriptions/internal/httpapi"
 	"ai-subscriptions/internal/notify"
 	"ai-subscriptions/internal/scheduler"
+	"ai-subscriptions/internal/script"
 	"ai-subscriptions/internal/store"
 	"ai-subscriptions/internal/webui"
 )
 
 func main() {
+	// Hidden subcommand used by the script adapter runtime (#54): the same
+	// binary runs one script in an isolated child process.
+	if handled, code := script.MaybeRunChild(os.Args, os.Stdin, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
+	}
+
 	// The distroless runtime has no shell or wget, so container healthchecks
 	// invoke this subcommand instead.
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
@@ -77,16 +84,23 @@ func run() error {
 	}
 	authService := auth.New(db, sessionSecret)
 
+	// One script runtime is shared by HTTP queries/dry-run and scheduler
+	// calibration so the global concurrency limit covers every entry point.
+	scriptRuntime := script.New()
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.New(httpapi.Options{
-			Assets:       assets,
-			Auth:         authService,
-			Data:         db,
-			ProviderRefs: db,
-			Proxy:        db,
-			Notify:       db,
-			Tools:        db,
+			Assets:        assets,
+			Auth:          authService,
+			Data:          db,
+			Providers:     db,
+			ProviderAdmin: db,
+			ProviderRefs:  db,
+			Proxy:         db,
+			Notify:        db,
+			Tools:         db,
+			Script:        scriptRuntime,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -100,7 +114,7 @@ func run() error {
 	// the configured notification channels (#39). Query-driven calibration
 	// (ADR-0016) runs for the triggered subscriptions between the two phases;
 	// alignment is best-effort and never blocks the notification path.
-	calibrator := calibration.New(db, crypto.NewFromEnv(os.Getenv), nil)
+	calibrator := calibration.New(db, crypto.NewFromEnv(os.Getenv), nil, scriptRuntime)
 	dispatcher := notify.NewDispatcher(db, notify.NewHTTPSender(nil), notify.DefaultFeishuClient())
 	go scheduler.Run(ctx, 5*time.Minute, func() error {
 		expirationErr := db.ExpireProxySubscriptions()

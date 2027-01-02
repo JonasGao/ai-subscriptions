@@ -27,7 +27,7 @@ import (
 )
 
 // latestSchemaVersion is bumped by every migration file under migrations/.
-const latestSchemaVersion = 5
+const latestSchemaVersion = 9
 
 // DefaultFilename is the SQLite database file inside DATA_DIR.
 const DefaultFilename = "ai-subscriptions.db"
@@ -49,6 +49,10 @@ type Store struct {
 	legacySnapshot string
 	// skipLegacyImport lets operator tools drive the import explicitly.
 	skipLegacyImport bool
+	// catalog is the read-only provider directory consulted for subscription
+	// plan resolution (ADR-0020). It defaults to the store's own SQLite-backed
+	// provider tables and can be replaced through WithProviderCatalog.
+	catalog ProviderCatalog
 }
 
 // Option customises Open.
@@ -94,6 +98,7 @@ func Open(path string, opts ...Option) (*Store, error) {
 	db.SetMaxOpenConns(1)
 
 	s := &Store{db: db, path: path, now: time.Now, cipher: crypto.NewFromEnv(os.Getenv)}
+	s.catalog = s
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -124,6 +129,16 @@ func Open(path string, opts ...Option) (*Store, error) {
 			db.Close()
 			return nil, err
 		}
+	}
+	// ADR-0020: built-in providers are initialization data owned by the
+	// database, not by the old stack. Seed them on every open so a fresh
+	// install gets the catalogue and an upgraded database gets any missing
+	// built-in ids; existing rows (user edits and deletion tombstones) are
+	// left untouched. This must run even for operator imports and
+	// WithoutLegacyImport, because older databases never had provider rows.
+	if err := s.seedBuiltinProviders(ctx); err != nil {
+		db.Close()
+		return nil, err
 	}
 	return s, nil
 }

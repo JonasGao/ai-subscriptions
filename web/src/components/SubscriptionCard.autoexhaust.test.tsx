@@ -49,6 +49,15 @@ const providers: Provider[] = [
     id: "github",
     name: "GitHub",
     usageApiUrl: "https://api.github.com/usage",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "github" },
+      balance: { supported: false },
+      models: { supported: true, adapter: "github" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: false,
+    supportsModelsQuery: true,
     plans: [
       {
         id: "copilot-free",
@@ -61,6 +70,15 @@ const providers: Provider[] = [
     id: "moonshot",
     name: "月之暗面",
     balanceApiUrl: "https://api.moonshot.cn/v1/users/me/balance",
+    subscriptionTypes: ["recurring", "one-time"],
+    capabilities: {
+      usage: { supported: true, adapter: "moonshot:kimi-code" },
+      balance: { supported: true, adapter: "moonshot" },
+      models: { supported: true, adapter: "openai-compatible" },
+    },
+    supportsUsageQuery: true,
+    supportsBalanceQuery: true,
+    supportsModelsQuery: true,
   },
 ];
 

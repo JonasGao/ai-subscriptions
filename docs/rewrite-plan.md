@@ -27,7 +27,7 @@
 
 ### P4 其余 API
 
-tools / tags（含 API 缓存）/ proxy-subscriptions / proxy-tags / notifications CRUD + 测试发送 / 飞书（应用机器人、WS 监听启停、chats、lookup-user）/ providers 只读注册表端点。
+tools / tags（含 API 缓存）/ proxy-subscriptions / proxy-tags / notifications CRUD + 测试发送 / 飞书（应用机器人、WS 监听启停、chats、lookup-user）/ providers 提供商目录端点。
 **Gate**：路由级用例（`*-route`）与通知/飞书行闭合；29 条 API 契约对齐复核。
 
 ### P5 SolidJS 前端

@@ -97,12 +97,11 @@ func ResolveUsageHandlerKey(provider, planID string) string {
 	return provider
 }
 
-// usageHandlerKeys is the static registration key set of
-// lib/providers/index.ts usageHandlers. Capability flags derive from this set
-// (ADR-0006). Every registered key now has an implemented handler body
-// (#28/#31/#32/#33); the split between this set and UsageHandlers remains so a
-// route lookup for an unimplemented key reports a handler failure rather than
-// "unsupported".
+// usageHandlerKeys is the static registration key set of the built-in usage
+// adapters (ADR-0020). Since #53 capability flags derive from provider
+// declarations; this set stays as the legacy key-list guard used by the
+// registration tests. Every registered key has an implemented handler body
+// (#28/#31/#32/#33).
 func usageHandlerKeys() []string {
 	return []string{
 		"moonshot:kimi-code",
@@ -117,19 +116,6 @@ func usageHandlerKeys() []string {
 		"morphapi",
 		"proxyhub",
 	}
-}
-
-// HasUsageHandler reports whether key is registered in the old stack's usage
-// handler registry. The route guards key off registration (not implementation)
-// so every registered provider takes the query branch rather than being
-// reported as unsupported.
-func HasUsageHandler(key string) bool {
-	for _, registered := range usageHandlerKeys() {
-		if registered == key {
-			return true
-		}
-	}
-	return false
 }
 
 // UsageHandlers returns the implemented usage handlers, keyed by the
@@ -150,22 +136,6 @@ func UsageHandlers(clients ...HTTPDoer) map[string]UsageHandler {
 		"fastai":              &fastaiUsageHandler{client: client},
 		"morphapi":            &morphapiUsageHandler{client: client},
 		"proxyhub":            &proxyhubUsageHandler{client: client},
-	}
-}
-
-// balanceHandlerKeys is the registered key set of lib/providers/index.ts
-// balanceHandlers. Implementations land with the balance query ticket (#28);
-// capability flags only need the registration keys.
-func balanceHandlerKeys() map[string]struct{} {
-	return map[string]struct{}{
-		"moonshot":    {},
-		"deepseek":    {},
-		"siliconflow": {},
-		"openrouter":  {},
-		"dddai":       {},
-		"fastai":      {},
-		"morphapi":    {},
-		"proxyhub":    {},
 	}
 }
 
@@ -284,9 +254,6 @@ func FetchMoonshotUsage(ctx context.Context, client HTTPDoer, apiKey, usageAPIUR
 		return UsageResult{}, err
 	}
 
-	// Top-level usage is the weekly quota (7-day window).
-	weekly := normalizeUsageWindow(data["usage"])
-
 	rawLimits, _ := data["limits"].([]any)
 	pickLimitWindow := func(hours float64) *UsageWindow {
 		for _, item := range rawLimits {
@@ -307,11 +274,28 @@ func FetchMoonshotUsage(ctx context.Context, client HTTPDoer, apiKey, usageAPIUR
 		return nil
 	}
 
+	// Kimi no longer exposes a weekly quota. Ignore the legacy top-level usage
+	// block rather than presenting its short reset window as a weekly window.
+	fiveHour := pickLimitWindow(5)
+	monthly := pickLimitWindow(24 * 30)
+	if usages, ok := data["usages"].(map[string]any); ok {
+		// Newer Kimi responses also carry ratio-based windows under usages.
+		// Prefer the detailed limits values when both representations exist.
+		if fiveHour == nil {
+			fiveHour = normalizeMoonshotRatioWindow(usages["limit_5h"])
+		}
+		if monthly == nil {
+			monthly = normalizeMoonshotRatioWindow(usages["limit_month_total"])
+			if monthly == nil {
+				monthly = normalizeMoonshotRatioWindow(usages["limit_month_code"])
+			}
+		}
+	}
+
 	result := UsageResult{
 		Provider: "moonshot",
-		FiveHour: pickLimitWindow(5),
-		Weekly:   weekly,
-		Monthly:  pickLimitWindow(24 * 30),
+		FiveHour: fiveHour,
+		Monthly:  monthly,
 	}
 
 	if booster, ok := data["boosterWallet"].(map[string]any); ok {
@@ -412,6 +396,39 @@ func normalizeUsageWindow(raw any) *UsageWindow {
 		Limit:     jsString(limitRaw),
 		Used:      jsString(usedRaw),
 		Remaining: jsString(remainingRaw),
+		ResetTime: &resetTime,
+	}
+}
+
+// normalizeMoonshotRatioWindow converts usages.used_ratio (0–1) into the
+// percentage-based UsageWindow shape. Proto3 JSON may omit a zero ratio.
+func normalizeMoonshotRatioWindow(raw any) *UsageWindow {
+	record, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	ratio := 0.0
+	if ratioRaw, exists := record["used_ratio"]; exists && ratioRaw != nil {
+		ratio, ok = jsNumber(ratioRaw)
+		if !ok || math.IsNaN(ratio) || math.IsInf(ratio, 0) {
+			return nil
+		}
+	}
+	resetRaw, hasReset := record["reset_time"]
+	if !hasReset || resetRaw == nil {
+		return nil
+	}
+
+	// Kimi's four-decimal ratio maps to a two-decimal percentage. Round before
+	// formatting so binary floating-point noise does not leak into the API.
+	used := math.Round(ratio*10000) / 100
+	remaining := math.Round((100-used)*100) / 100
+	resetTime := jsString(resetRaw)
+	return &UsageWindow{
+		Limit:     "100",
+		Used:      formatJSFloat(used),
+		Remaining: formatJSFloat(remaining),
 		ResetTime: &resetTime,
 	}
 }

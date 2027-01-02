@@ -76,8 +76,14 @@ func (s *Store) CreateSubscription(input SubscriptionInput, tagNames []string) (
 		return nil, err
 	}
 
-	// ADR-0005: the persisted planId is derived from provider/type/planId.
-	planID, err := resolvePlanIDOnCreate(input)
+	subscriptionType := defaultString(input.SubscriptionType, "recurring")
+	if err := s.validateSubscriptionType(input.Provider, subscriptionType); err != nil {
+		return nil, err
+	}
+
+	// ADR-0005: the persisted planId is derived from provider/type/planId
+	// using the store's read-only provider catalogue (ADR-0020).
+	planID, err := s.resolvePlanIDOnCreate(input)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +95,7 @@ func (s *Store) CreateSubscription(input SubscriptionInput, tagNames []string) (
 		Category:         input.Category,
 		Provider:         input.Provider,
 		ProviderCustom:   input.ProviderCustom,
-		SubscriptionType: defaultString(input.SubscriptionType, "recurring"),
+		SubscriptionType: subscriptionType,
 		// lib/db.ts readData normalized every stored record to
 		// `billingCycle || "monthly"`, so an omitted cycle never round-tripped
 		// as absent. Persisting the default keeps the wire shape identical.

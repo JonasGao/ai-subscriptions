@@ -268,6 +268,13 @@ func TestSQLiteMigrationBackfillsLegacyOneTimeTopUp(t *testing.T) {
 	if _, err := db.DB().Exec("DROP TABLE top_up_entries"); err != nil {
 		t.Fatalf("remove new table: %v", err)
 	}
+	// Also remove everything added by later migrations so reopening really
+	// replays migrations 5 and 6 from a version-4 schema.
+	for _, table := range []string{"provider_credential_fields", "provider_plans", "providers"} {
+		if _, err := db.DB().Exec("DROP TABLE " + table); err != nil {
+			t.Fatalf("remove table %s: %v", table, err)
+		}
+	}
 	if _, err := db.DB().Exec("PRAGMA user_version = 4"); err != nil {
 		t.Fatalf("prepare old schema: %v", err)
 	}

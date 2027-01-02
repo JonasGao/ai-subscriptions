@@ -30,7 +30,9 @@
 - **状态跟踪**: 支持活跃、暂停、已取消三种状态
 - **续费提醒**: 自动标记即将续费的订阅（7天内）
 - **工具与代理订阅**: 独立的工具清单、代理订阅记录与标签
-- **用量查询**: 火山、阿里、DeepSeek 等提供商的实时用量/余额/模型查询
+- **提供商管理**: 内置与自定义提供商作为数据库记录维护：可新建、编辑、停用、删除并恢复默认内置提供商，声明订阅类型、凭据表单结构与查询能力
+- **用量查询**: 内置提供商与自定义提供商的实时用量/余额/模型查询
+- **脚本查询**: 为自定义提供商编写 JS 脚本适配器（内嵌 goja 引擎执行，只通过注入的 `http` 库发请求，可从登录后取数），在页面里试运行并查看结果、报错与脚本日志
 - **重置计划**: fiveHour/weekly/monthly 重置跟踪、对齐与校准
 - **通知**: 飞书应用机器人通知与 WS 监听
 - **数据持久化**: SQLite 本地存储，自动快照备份
@@ -41,16 +43,18 @@
 - **前端**: Vite + SolidJS，SPA 经 `go:embed` 嵌入二进制
 - **存储**: SQLite（`modernc.org/sqlite`，WAL）
 - **认证**: 无状态 HMAC 签名 cookie
-- **部署**: Docker（默认，distroless 运行）或 systemd 用户服务
+- **脚本适配器**: 内嵌 goja JS 引擎，每次查询由同一二进制的隐藏子命令 `script-run` 执行；超时、内存（Linux `RLIMIT_DATA`）、全局并发与响应体上限由宿主强制，不依赖 Node.js 或 cgroup
+- **部署**: Docker（默认，distroless 运行）或 systemd 用户服务；运行时及脚本适配器都不需要 Node.js/npm（构建 SPA 时才需要 Node.js）
 
-架构决策见 `docs/adr/0017-storage-engine-sqlite-migration.md` 与
-`docs/adr/0018-go-solidjs-single-binary-rewrite.md`。
+架构决策见 `docs/adr/0017-storage-engine-sqlite-migration.md`、
+`docs/adr/0018-go-solidjs-single-binary-rewrite.md` 与
+`docs/adr/0020-configurable-providers-with-script-adapters.md`。
 
 ## 快速开始
 
 ### 从源码构建
 
-前置要求：Go 1.27+、Node.js 24+、npm。
+前置要求（仅构建期）：Go 1.27+、Node.js 24+、npm。运行单二进制与脚本适配器都不需要 Node.js。
 
 ```bash
 make build     # 构建 web/ SPA 并编译 Go 单二进制
@@ -84,9 +88,12 @@ make logs
 | `NEXTAUTH_SECRET` | 凭据加密密钥与会话签名密钥；未设时使用随机值，重启后会话失效                                                                           |
 | `PORT`            | 监听端口，默认 3000                                                                                                                    |
 
+脚本适配器的超时与内存上限按提供商在「提供商」页配置（存入 SQLite，默认 30 秒 / 64 MiB）；全局并发上限固定为 2；子进程只继承服务端环境中的代理变量（`HTTP_PROXY`、`HTTPS_PROXY`、`NO_PROXY`、`ALL_PROXY`，大小写均可）。详见部署说明。
+
 ## 数据与迁移
 
 - 数据存于 `DATA_DIR/ai-subscriptions.db`（SQLite，WAL）；快照在 `DATA_DIR/backups/`，保留 10 份。
+- 提供商、订阅方案、凭据表单结构、查询能力声明与脚本配置也存于同一 SQLite 库；内置提供商定义只作为初始化数据写入，升级只补缺失项、不覆盖用户修改（ADR-0020）。
 - 首次启动若发现旧版 JSON 数据（`subscriptions.json` 等），会先做 JSON 快照，再单向导入 SQLite；
   加密凭据密文原样搬运、不解密重加密（ADR-0017）。
 - 迁移演练（只读源目录，校验行数与密文逐字节一致）：
@@ -102,7 +109,7 @@ ai-subscriptions/
 ├── server/                 # Go 后端 + go:embed 的 SPA
 │   ├── cmd/server/         # 进程入口
 │   ├── cmd/migration-drill/# JSON→SQLite 迁移演练
-│   └── internal/           # auth、store、providers、scheduler、notify、httpapi...
+│   └── internal/           # auth、store、providers、script、scheduler、notify、httpapi...
 ├── web/                    # Vite + SolidJS 前端
 │   └── src/                # pages、components、各领域模块
 ├── deploy/
@@ -122,7 +129,7 @@ make deploy    # Docker 部署（默认）
 make -C deploy/systemd install   # systemd 用户服务（备选）
 ```
 
-Docker 与 systemd 同占 3000 端口，任选其一，不可同时启用。详见 `deploy/docker/README.md` 与
+Docker 与 systemd 同占 3000 端口，任选其一，不可同时启用。脚本适配器随二进制提供，两种部署都不需要 Node.js、npm 或 cgroup；详见 `deploy/docker/README.md` 与
 `deploy/systemd/README.md`。
 
 ## 开发命令
